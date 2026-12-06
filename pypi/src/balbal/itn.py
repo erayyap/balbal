@@ -51,6 +51,12 @@ The balbal models are trained on words-only labels, so it writes numbers as word
     unit follows ('on iki bin lira').
   - In a date that ends in a 19xx / 20xx year, a 0 joins the digit after it ('sıfır beş sıfır yedi bin dokuz yüz doksan beş' ->
     '05 07 1995', was '0 5 0 7 1995').
+  0.6.13: 'çift' and zeros in digit sequences.
+  - 'çift' + a digit word is that digit twice: 'çift sıfır' -> '00' ('555 0 20 çift 0 92' -> '555 020 00 92'), 'çift beş üç' -> '55 3'.
+    'çift' without a digit after it ('çift kişilik') stays, and so does 'çift beş' with no other number around it.
+  - Outside dates, a lone 0 joins the group of 2-3 digits after it ('0 532 123 45 67' -> '0532 123 45 67'), and a chain of '0 <digit>'
+    pairs joins when it ends the run or a longer group follows ('15 0 9 99' -> '15 09 99', '22 0 0' -> '22 00'); digit-by-digit
+    dictation ('8 0 3 0 0 3 3') and a 0 before a year ('0 2005') stay as they are.
 
 Known ambiguity: 'doksan bir' for a spoken 'doksan, bir' reads as 91.
 """
@@ -285,15 +291,38 @@ def _letters(runs):
 SUFFIX = re.compile(r'[a-zçğıöşü]{1,4}|l[ae]r(?!c[ae])[a-zçğıöşü]{0,5}')
 
 
+DIGITW = {'sıfır': '0', **{w: str(v) for w, v in UNIT.items()}}
+
+
+def _digit_word(c):
+    """A digit word, bare or with a suffix ('sıfırlı' -> 'sıfır'), else None."""
+    c = low(c)
+    return c if c in DIGITW else next((d for d in DIGITW if c.startswith(d) and SUFFIX.fullmatch(c[len(d):])), None)
+
+
+def _cift(toks, j):
+    """0.6.13: 'çift' at toks[j] directly followed by a digit word (no punctuation between) -> that digit word, else None."""
+    p0, c, p1 = _split(toks[j])
+    if low(c) not in ('çift', 'cift') or p1 or j + 1 >= len(toks): return None
+    q0, d, _ = _split(toks[j + 1])
+    return None if q0 else _digit_word(d)
+
+
 def _number_runs(toks):
-    """Tokens -> [(output token, first input index, end input index)] for maximal number-word runs (the 0.6.3 ITN)."""
+    """Tokens -> [(output token, first input index, end input index)] for maximal number-word runs (the 0.6.3 ITN).
+    0.6.13: 'çift' + a digit word inside a run is that digit twice ('çift sıfır' -> 00); a run may start with 'çift sıfır', or with 'çift'
+    + another digit when a number word follows ('çift beş üç' -> 55 3), but not with 'çift beş' alone."""
     out, i = [], 0
     while i < len(toks):
         pre, core, post = _split(toks[i])
-        if low(core) not in NUM: out.append((toks[i], i, i + 1)); i += 1; continue
+        d0 = _cift(toks, i)
+        start = d0 is not None and (d0 == 'sıfır' or (i + 2 < len(toks) and low(_split(toks[i + 2])[1]) in NUM and not _split(toks[i + 1])[2]))
+        if low(core) not in NUM and not start: out.append((toks[i], i, i + 1)); i += 1; continue
         j, words, last_post = i, [], ''
         while j < len(toks):
             p0, c, p1 = _split(toks[j])
+            if _cift(toks, j) is not None and (j > i or start) and not (p0 and j > i):   # 0.6.13
+                words.append('çift'); j += 1; continue
             if low(c) not in NUM and j > i and not p0:   # suffixed last number word continuing a run: 'kırk dokuzdu' -> 49'du
                 w = max((n for n in NUM if low(c).startswith(n) and SUFFIX.fullmatch(low(c)[len(n):])), key=len, default=None)
                 if w: words.append(w); j += 1; last_post = "'" + c[len(w):] + p1
@@ -304,7 +333,42 @@ def _number_runs(toks):
         if (len(words) == 1 and words[0] in AMBIG) or words[0] == 'milyon':   # 0.6.12: a milyon with no number before it stays a word
             out.append((toks[i], i, i + 1)); i += 1; continue
         after = low(_split(toks[j])[1]) if j < len(toks) else ''
-        out.append((pre + ' '.join(_date_groups(parse(words, after))) + last_post, i, j)); i = j
+        out.append((pre + ' '.join(_groups(words, after)) + last_post, i, j)); i = j
+    return out
+
+
+def _groups(words, after):
+    """Number words of one run -> written groups: parse() between 'çift' pairs (0.6.13), then dates (_date_groups) or zero joins (_zero_join)."""
+    nums, seg, k = [], [], 0
+    while k < len(words):
+        if words[k] == 'çift':
+            if seg: nums += parse(seg); seg = []
+            nums.append(DIGITW[words[k + 1]] * 2); k += 2
+        else: seg.append(words[k]); k += 1
+    if seg: nums += parse(seg, after)
+    return _zero_join(_date_groups(nums))
+
+
+def _is_year(x):
+    return len(x) == 4 and x.isdigit() and 1900 <= int(x) <= 2099
+
+
+def _zero_join(nums):
+    """0.6.13: in a digit sequence that is not a date (no 19xx / 20xx year at the end), a lone 0 joins the group of 2-3 digits after it, as
+    phone and account numbers are written: 555 0 20 00 92 -> 555 020 00 92, 0 532 123 45 67 -> 0532 123 45 67. A chain of '0 <digit>' pairs
+    joins only when it ends the run or a longer group follows (22 0 0 -> 22 00, 15 0 9 99 -> 15 09 99, 0 1 0 1 99 -> 01 01 99), so
+    digit-by-digit dictation stays as it is (8 0 3 0 0 3 3). A year keeps its 0 apart (0 2005)."""
+    n = len(nums)
+    if n < 2 or _is_year(nums[-1]): return nums
+    out, k = [], 0
+    while k < n:
+        if nums[k] == '0' and k + 1 < n and nums[k + 1].isdigit() and 2 <= len(nums[k + 1]) <= 3:
+            out.append('0' + nums[k + 1]); k += 2; continue
+        m = k
+        while m + 1 < n and nums[m] == '0' and len(nums[m + 1]) == 1 and nums[m + 1].isdigit(): m += 2
+        if m > k and (m == n or len(nums[m]) > 1):
+            out += ['0' + nums[x + 1] for x in range(k, m, 2)]; k = m; continue
+        out.append(nums[k]); k += 1
     return out
 
 

@@ -12,8 +12,8 @@ from balbal.streaming import pcm
 
 @pytest.mark.parametrize('spoken, digits', [
     ('bin dokuz yüz doksan beş', '1995'),
-    ('sıfır doksan kırk beş altmış yedi', '0 90 45 67'),
-    ('dokuz sıfır bir', '9 0 1'),
+    ('sıfır doksan kırk beş altmış yedi', '090 45 67'),
+    ('dokuz sıfır bir', '9 01'),
     ('bir gün', 'bir gün'),                       # a lone ambiguous word stays a word
     ('saat on yedide geldi', "saat 17'de geldi"),
     ('Kırk beş.', '45.'),
@@ -50,7 +50,7 @@ def test_itn_words_conventions_keep_timing():
     ('on iki iki bin beş', '12 2005'),
     ('iki yüz elli üç bin dokuz yüz lira', '253900 lira'),
     ('kırk beş bin dokuz yüz', '45900'),
-    ('sıfır beş yüz otuz iki', '0 532'),
+    ('sıfır beş yüz otuz iki', '0532'),
 ])
 def test_itn_date_splits(spoken, written):
     assert itn_text(spoken) == written
@@ -130,6 +130,13 @@ def test_itn_car_models(spoken, written):
     ('sıfır iki on iki bin bir', '02 10 2001'), ('yirmi üç on iki bin lira', '23 12000 lira'), ('on iki bin lira', '12000 lira'),
     ('sıfır beş sıfır yedi bin dokuz yüz doksan beş', '05 07 1995'), ('sıfır bir sıfır bin dokuz yüz seksen altı', '0 1 0 1986'),
     ('sıfır beş üç iki dört yüz elli altı yetmiş sekiz doksan', '0 5 3 2 456 78 90'),
+    # 0.6.13: çift + digit, zero joins outside dates
+    ('Beş yüz elli beş sıfır yirmi çift sıfır doksan iki.', '555 020 00 92.'), ('sıfır beş yüz elli beş çift beş üç iki çift sıfır', '0555 55 3 2 00'),
+    ('Vergi no çift sıfır ile bitiyor.', 'Vergi no 00 ile bitiyor.'), ("Çift sıfırlı numara", "00'lı numara"), ('çift kişilik oda', 'çift kişilik oda'),
+    ('iki çift ayakkabı', '2 çift ayakkabı'), ('çift beş yıldızlı', 'çift 5 yıldızlı'), ('çift, sıfır', 'çift, 0'),
+    ('sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi', '0532 123 45 67'), ('sıfır iki bin beş', '0 2005'),
+    ('sekiz sıfır üç sıfır sıfır üç üç', '8 0 3 0 0 3 3'), ('yirmi iki sıfır sıfır', '22 00'), ('sıfır elli beş sıfır yirmi sıfır bir on üç', '055 020 01 13'),
+    ('sıfır bir sıfır bir doksan dokuz', '01 01 99'), ('on beş sıfır dokuz doksan dokuz', '15 09 99'), ('sıfır sıfır sıfır', '0 00'),
 ])
 def test_itn_decimals_and_dates(spoken, written):
     assert itn_text(spoken) == written

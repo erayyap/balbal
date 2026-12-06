@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.13
+
+- Turkish ITN writes 'çift' + a digit as that digit twice: 'çift sıfır' -> '00' ('555 0 20 çift 0 92' -> '555 020 00 92'),
+  'çift beş üç' -> '55 3'. 'çift' with no digit after it ('çift kişilik') stays a word.
+- Zeros in digit sequences (phone, account, ID numbers): a lone 0 joins the 2-3 digit group after it ('0 532 123 45 67' -> '0532 123 45 67',
+  '555 0 20' -> '555 020'), and '0 <digit>' pairs join when they end the number or a longer group follows ('15 0 9 99' -> '15 09 99',
+  '22 0 0' -> '22 00'). Digit-by-digit dictation ('8 0 3 0 0 3 3') and a 0 before a year ('0 2005') stay as they were. Model outputs are
+  unchanged.
+
 ## 0.6.12
 
 - Turkish ITN writes engine sizes as decimals: 'Golf bir beş TSI' -> 'Golf 1.5 TSI' (was '1 5'), 'Taigo bir sıfır mı bir beş mi' -> 'Taigo 1.0
