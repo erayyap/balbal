@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.12
+
+- Turkish ITN writes engine sizes as decimals: 'Golf bir beş TSI' -> 'Golf 1.5 TSI' (was '1 5'), 'Taigo bir sıfır mı bir beş mi' -> 'Taigo 1.0
+  mı 1.5 mi', 'bir nokta beş' / 'sıfır virgül beş' -> '1.5' / '0,5'. A digit pair becomes a decimal only next to an engine word (TSI, TDI,
+  motor, benzinli, dizel, hibrit, litre ...) or, for the usual sizes (1.0, 1.2-1.6, 1.8, 2.0, 2.5, 3.0) after a car model name; other spoken digit
+  pairs stay as they were ('bir beş dakika' -> '1 5 dakika').
+- 'buçuk' / 'yarım' before 'milyon' / 'milyar': 'bir buçuk milyon lira' -> '1,5 milyon lira' (was 'bir buçuk 1000000 lira'), 'yarım milyon' stays
+  words (was 'yarım 1000000'). A lone 'milyon' is never written as 1000000.
+- Dates: a zero and the digit after it join when the run ends in a year ('sıfır beş sıfır yedi bin dokuz yüz doksan beş' -> '05 07 1995',
+  was '0 5 0 7 1995'); month 'on' before a year is kept ('yirmi üç on iki bin altı' -> '23 10 2006', was '23 12006'); 'sıfır iki bin beş'
+  -> '0 2005' (was '0 2 1005'; the zero-digit split now applies only before a 19xx / 18xx year). Model outputs are unchanged.
+
 ## 0.6.11
 
 - No functional change from 0.6.10: comment update in `itn.py` only.

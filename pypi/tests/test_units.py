@@ -44,8 +44,8 @@ def test_itn_words_conventions_keep_timing():
 
 
 @pytest.mark.parametrize('spoken,written', [
-    ('sıfır altı sıfır dokuz bin dokuz yüz altmış üç', '0 6 0 9 1963'),
-    ('on iki sıfır dört bin dokuz yüz seksen sekiz', '12 0 4 1988'),
+    ('sıfır altı sıfır dokuz bin dokuz yüz altmış üç', '06 09 1963'),
+    ('on iki sıfır dört bin dokuz yüz seksen sekiz', '12 04 1988'),
     ('yirmi üç dokuz bin dokuz yüz seksen sekiz', '23 9 1988'),
     ('on iki iki bin beş', '12 2005'),
     ('iki yüz elli üç bin dokuz yüz lira', '253900 lira'),
@@ -117,6 +117,21 @@ def test_itn_proper_noun_apostrophe(spoken, written):
     ('iki buçuk TDİ', '2.5 TDI'), ('geçen ay di bu', 'geçen ay di bu'), ('saat bir buçuk', 'saat bir buçuk'), ('Ay di ne demek', 'Ay di ne demek'),
 ])
 def test_itn_car_models(spoken, written):
+    assert itn_text(spoken) == written
+
+
+@pytest.mark.parametrize('spoken,written', [   # 0.6.12
+    ('Golf bir beş TSI.', 'Golf 1.5 TSI.'), ('Taigo bir beş olan bir sıfır mı bir beş mi?', 'Taigo 1.5 olan 1.0 mı 1.5 mi?'),
+    ('Passat iki sıfır TDI dizel.', 'Passat 2.0 TDI dizel.'), ('golf bir beşlik motor', "golf 1.5'lik motor"), ('Tiguan bir nokta beş', 'Tiguan 1.5'),
+    ('sıfır virgül beş', '0,5'), ('bir beş dakika bekleyin', '1 5 dakika bekleyin'), ('şu anda bir bir modelle', 'şu anda 1 1 modelle'),
+    ('bir nokta daha var', 'bir nokta daha var'), ('Yarım milyon gönderdim.', 'Yarım milyon gönderdim.'), ('Bir buçuk milyon lira.', '1,5 milyon lira.'),
+    ('iki buçuk milyon', '2,5 milyon'), ('iki milyon lira', '2000000 lira'), ('milyonlarca', 'milyonlarca'),
+    ('sıfır iki bin beş', '0 2005'), ('sıfır iki bin dokuz yüz seksen yedi', '02 1987'), ('yirmi üç on iki bin altı', '23 10 2006'),
+    ('sıfır iki on iki bin bir', '02 10 2001'), ('yirmi üç on iki bin lira', '23 12000 lira'), ('on iki bin lira', '12000 lira'),
+    ('sıfır beş sıfır yedi bin dokuz yüz doksan beş', '05 07 1995'), ('sıfır bir sıfır bin dokuz yüz seksen altı', '0 1 0 1986'),
+    ('sıfır beş üç iki dört yüz elli altı yetmiş sekiz doksan', '0 5 3 2 456 78 90'),
+])
+def test_itn_decimals_and_dates(spoken, written):
     assert itn_text(spoken) == written
 
 

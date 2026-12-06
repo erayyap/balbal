@@ -40,6 +40,18 @@ The balbal models are trained on words-only labels, so it writes numbers as word
   0.6.10: a lone on / yüz / bin that is the whole text stays a word again ('On.' -> 'On.', as in 0.6.3; 0.6.4 wrote '10.').
   Before a unit it is still digits.
 
+  0.6.12: decimals and dates.
+  - Engine sizes: two single digits next to an engine word, after a car model or 'model', or in a sentence that already has one, are a
+    decimal ('Golf bir beş TSI' -> 'Golf 1.5 TSI', was '1 5 TSI'; 'Taigo bir sıfır mı bir beş mi' -> 'Taigo 1.0 mı 1.5 mi'). 'bir nokta beş' -> '1.5'
+    and 'bir virgül beş' -> '1,5' anywhere.
+  - A 'milyon' with no number before it stays a word ('yarım milyon', was 'yarım 1000000'); 'bir buçuk milyon' -> '1,5 milyon'.
+  - After 'sıfır', a digit before 'bin' splits off only before a 18xx / 19xx year ('sıfır iki bin dokuz yüz seksen' -> '02 1980'), so a 20xx
+    year stays whole ('sıfır iki bin beş' -> '0 2005', was '0 2 1005').
+  - After a day, 'on iki bin <0-99>' is month 10 and a 20xx year ('yirmi üç on iki bin altı' -> '23 10 2006', was '23 12006'), unless a
+    unit follows ('on iki bin lira').
+  - In a date that ends in a 19xx / 20xx year, a 0 joins the digit after it ('sıfır beş sıfır yedi bin dokuz yüz doksan beş' ->
+    '05 07 1995', was '0 5 0 7 1995').
+
 Known ambiguity: 'doksan bir' for a spoken 'doksan, bir' reads as 91.
 """
 import re
@@ -50,10 +62,12 @@ NUM = set(UNIT) | set(TENS) | {'sıfır', 'yüz', 'bin', 'milyon'}
 AMBIG = {'bir', 'on', 'yüz', 'altı', 'bin'}
 
 
-def parse(words):
+def parse(words, after=''):
     """Number words -> list of numbers (as digit strings), splitting where the grammar cannot continue.
-    Date splits: 'sıfır dokuz bin dokuz yüz ...' -> 0 9 19.. (a digit read after sıfır does not multiply a following bin), and in a run
-    that already holds a number, '<n> bin dokuz yüz ...' -> n 19.. (day / month before a 19xx year: 'yirmi üç dokuz bin dokuz yüz seksen')."""
+    Date splits: 'sıfır dokuz bin dokuz yüz ...' -> 0 9 19.. (a digit read after sıfır does not multiply a following bin; 0.6.12: 'iki'
+    only before a 18xx / 19xx year, so 'sıfır iki bin beş' -> 0 2005), and in a run that already holds a number, '<n> bin dokuz yüz ...'
+    -> n 19.. (day / month before a 19xx year: 'yirmi üç dokuz bin dokuz yüz seksen'); 0.6.12: after a day, 'on iki bin <0-99>' -> 10 20..
+    (month 10 before a 20xx year) unless `after` (the word after the run) is a unit."""
     out, hi, lo, place = [], 0, 0, None   # place = smallest place filled in the open number (None = no open number)
 
     def close():
@@ -64,7 +78,8 @@ def parse(words):
         nxt = words[k + 1] if k + 1 < len(words) else ''
         if w == 'sıfır': close(); out.append('0'); continue
         if w in UNIT:
-            if k > 0 and words[k - 1] == 'sıfır' and nxt == 'bin': close(); out.append(str(UNIT[w])); continue
+            if k > 0 and words[k - 1] == 'sıfır' and nxt == 'bin' and (w != 'iki' or words[k + 2:k + 4] in (['dokuz', 'yüz'], ['sekiz', 'yüz'])):
+                close(); out.append(str(UNIT[w])); continue
             if place is not None and place > 1: lo += UNIT[w]; place = 1
             else: close(); lo, place = UNIT[w], 1
         elif w in TENS:
@@ -76,6 +91,9 @@ def parse(words):
             else: close(); lo, place = 100, 100
         elif w == 'bin':
             year = out and hi == 0 and place is not None and lo < 100 and words[k + 1:k + 3] == ['dokuz', 'yüz']
+            if (out and out[-1].isdigit() and int(out[-1]) <= 31 and hi == 0 and place == 1 and lo == 12 and words[k - 2:k] == ['on', 'iki']
+                    and not any(x in ('yüz', 'bin', 'milyon') for x in words[k + 1:]) and after not in UNITW):
+                out.append('10'); hi, lo, place = 2000, 0, 1000; continue                  # 0.6.12: day + 'on iki bin altı' -> 10 2006
             if place is not None and place < 1000 and not year: hi, lo, place = hi + (lo or 1)*1000, 0, 1000
             else: close(); hi, place = 1000, 1000
         elif w == 'milyon':
@@ -179,6 +197,10 @@ def _conventions(runs):
             out[-1] = (f'{pp}%{core}{post}', out[-1][1], j); continue
         if lc in BUCUK and prev.isdigit() and attached and int(prev) <= 24 and len(out) >= 2 and low(_split(out[-2][0])[1]) in TIME:
             out[-1] = (f'{pp}{prev}.30{BUCUK[lc]}{post}', out[-1][1], j); continue                # saat 8 buçukta -> saat 8.30'da
+        if lc in ('milyon', 'milyar') and prev == 'buçuk' and attached and not pre and len(out) >= 2:   # 0.6.12: bir buçuk milyon -> 1,5 milyon
+            p2, c2, q2 = _split(out[-2][0]); l2 = low(c2)
+            if not q2 and (l2 in UNIT or (l2.isdigit() and l2 != '0')):
+                out[-2:] = [(f'{p2}{UNIT.get(l2) or int(l2)},5 {core}{post}', out[-2][1], j)]; continue
         s = None if (pre or j - i > 1 or (lc == 'ikide' and nxt == 'bir')) else _suffixed(core)
         if s:
             v, suf, kind, w = s
@@ -279,9 +301,22 @@ def _number_runs(toks):
             if low(c) not in NUM or (p0 and j > i): break
             words.append(low(c)); j += 1; last_post = p1
             if p1: break
-        if len(words) == 1 and words[0] in AMBIG: out.append((toks[i], i, i + 1)); i += 1; continue
-        out.append((pre + ' '.join(parse(words)) + last_post, i, j)); i = j
+        if (len(words) == 1 and words[0] in AMBIG) or words[0] == 'milyon':   # 0.6.12: a milyon with no number before it stays a word
+            out.append((toks[i], i, i + 1)); i += 1; continue
+        after = low(_split(toks[j])[1]) if j < len(toks) else ''
+        out.append((pre + ' '.join(_date_groups(parse(words, after))) + last_post, i, j)); i = j
     return out
+
+
+def _date_groups(nums):
+    """0.6.12: in a date (at most a day and a month before a 19xx / 20xx year) a 0 joins the digit after it: 0 5 0 7 1995 -> 05 07 1995."""
+    if len(nums) < 3 or not (len(nums[-1]) == 4 and 1900 <= int(nums[-1]) <= 2099): return nums
+    head, k = [], 0
+    while k < len(nums) - 1:
+        if nums[k] == '0' and k + 2 < len(nums) and len(nums[k + 1]) == 1: head.append('0' + nums[k + 1]); k += 2
+        else: head.append(nums[k]); k += 1
+    if len(head) < len(nums) - 1 and len(head) <= 2 and '0' not in head and all(int(x) <= 31 for x in head): return head + nums[-1:]
+    return nums
 
 
 # ---- e-mail addresses (0.6.7) ----
@@ -468,7 +503,57 @@ def _car_models(out):
         (a, i, _), (b, _, j), (c, _, _) = res[k:k + 3]
         if a in _HALF and b == 'buçuk' and _ENGINE_W.match(c):
             res[k:k + 2] = [(_HALF[a], i, j), ('', j, j)]
-    return [x for x in res if x[0] != '']
+    return _engine_sizes(_decimal_points([x for x in res if x[0] != '']))
+
+
+# ---- decimals (0.6.12) ------------------------------------------------------------------------------------------------------------------------
+_PAIR = re.compile(r"^([1-3]) (\d)((?:['’][a-zçğıöşü]+)?[.,!?;:]*)$")          # a run of two single digits: '1 5', "1 5'lik"
+_DIGIT = re.compile(r"^(\d)((?:['’][a-zçğıöşü]+)?[.,!?;:]*)$")
+_ENGINE_CTX = {'tsi', 'tdi', 'gti', 'etsi', 'etdi', 'tfsi', 'tce', 'dci', 'hdi', 'crdi', 'turbo', 'motor', 'motoru', 'motorlu', 'motorun',
+               'motorda', 'motordan', 'motorla', 'motoruyla', 'benzinli', 'dizel', 'hibrit', 'hybrid', 'ehybrid', 'litre', 'litrelik'}
+_MODEL_CTX = {'golf', 'polo', 'taigo', 't-roc', 'troc', 'tiguan', 'passat', 'jetta', 'arteon', 'touran', 'touareg', 'caddy', 'amarok',
+              'transporter', 'leon', 'ibiza', 'arona', 'ateca', 'tarraco', 'formentor', 'octavia', 'superb', 'fabia', 'scala', 'kamiq', 'karoq',
+              'kodiaq', 'egea', 'clio', 'megane', 'captur', 'corolla', 'civic', 'focus', 'astra', 'corsa', 'i20', 'i30', 'yaris', 'juke'}
+_SIZE = {'1': set('0234568'), '2': set('05'), '3': set('0')}           # common engine sizes, for pairs with no context of their own
+_FILLER = {'eee', 'ee', 'ııı', 'ıı', 'ı', 'hani', 'şey', 'yani'}
+
+
+def _engine_sizes(res):
+    """'Golf 1 5 TSI' -> 'Golf 1.5 TSI': a two-digit run is an engine size when an engine word follows it, a car model or 'model...' comes
+    before it (fillers skipped) or a 'model...' word follows it (those two only for a common size: 1.0-1.6, 1.8, 2.0, 2.5, 3.0); once one
+    is found, the other runs of a common size in the text follow."""
+    cores = [low(_split(t)[1]) for t, _, _ in res]
+    folded = [c.replace('ı', 'i') for c in cores]                    # 'TSI' lowers to 'tsı'
+    pairs = [k for k, (t, _, _) in enumerate(res) if _PAIR.match(t) and not _split(t)[0]]
+    if not pairs: return res
+
+    size = lambda k: (lambda m: m.group(2) in _SIZE[m.group(1)])(_PAIR.match(res[k][0]))
+
+    def direct(k):                                                    # an engine word: any pair; a model name / 'model...': common sizes only
+        p = k - 1
+        while p >= 0 and cores[p] in _FILLER: p -= 1
+        prev, nxt = (folded[p] if p >= 0 else ''), (folded[k + 1] if k + 1 < len(folded) else '')
+        return nxt in _ENGINE_CTX or (size(k) and (prev in _MODEL_CTX or prev.startswith('model') or nxt.startswith('model')))
+    hit = {k for k in pairs if direct(k)}
+    if hit: hit |= {k for k in pairs if size(k)}
+    out = list(res)
+    for k in hit:
+        m = _PAIR.match(res[k][0]); out[k] = (f'{m.group(1)}.{m.group(2)}{m.group(3)}', res[k][1], res[k][2])
+    return out
+
+
+def _decimal_points(res):
+    """'bir nokta beş' -> '1.5', 'sıfır virgül beş' -> '0,5' (a single digit, nokta / virgül, a single digit)."""
+    out, k = [], 0
+    while k < len(res):
+        if k + 2 < len(res):
+            (a, i, _), (b, _, _), (c, _, j) = res[k:k + 3]
+            pa, ca, qa = _split(a); pb, cb, qb = _split(b); mc = _DIGIT.match(c)
+            av = '1' if low(ca) == 'bir' else ca if (len(ca) == 1 and ca.isdigit()) else None
+            if av and not qa and not pb and not qb and low(cb) in ('nokta', 'virgül') and mc:
+                out.append((f"{pa}{av}{'.' if low(cb) == 'nokta' else ','}{mc.group(1)}{mc.group(2)}", i, j)); k += 3; continue
+        out.append(res[k]); k += 1
+    return out
 
 
 # ---- proper noun + suffix -> apostrophe (0.6.8) ---------------------------------------------------------------------------------------------
