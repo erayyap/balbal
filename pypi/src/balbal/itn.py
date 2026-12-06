@@ -57,6 +57,11 @@ The balbal models are trained on words-only labels, so it writes numbers as word
   - Outside dates, a lone 0 joins the group of 2-3 digits after it ('0 532 123 45 67' -> '0532 123 45 67'), and a chain of '0 <digit>'
     pairs joins when it ends the run or a longer group follows ('15 0 9 99' -> '15 09 99', '22 0 0' -> '22 00'); digit-by-digit
     dictation ('8 0 3 0 0 3 3') and a 0 before a year ('0 2005') stay as they are.
+  0.6.14: phone numbers with a country code.
+  - 'artı' right before a phone-like number is '+' ('artı doksan beş yüz otuz iki ...' -> '+90 532 ...'); after a number it stays a word
+    ('2 artı 2'), and so it does before a lone small number ('artı 2 tane daha').
+  - After 'artı' or 'ülke kodu', 'doksan <digit> yüz ...' is Turkey's 90 and a 3-digit operator / area code ('artı doksan beş yüz on beş'
+    -> '+90 515', was '95 115'). Elsewhere 'doksan beş yüz on beş' is still 95 115.
 
 Known ambiguity: 'doksan bir' for a spoken 'doksan, bir' reads as 91.
 """
@@ -333,13 +338,37 @@ def _number_runs(toks):
         if (len(words) == 1 and words[0] in AMBIG) or words[0] == 'milyon':   # 0.6.12: a milyon with no number before it stays a word
             out.append((toks[i], i, i + 1)); i += 1; continue
         after = low(_split(toks[j])[1]) if j < len(toks) else ''
-        out.append((pre + ' '.join(_groups(words, after)) + last_post, i, j)); i = j
+        plus, cc = _country_code(toks, i)
+        groups = _groups(words, after, cc)
+        tok = pre + ' '.join(groups) + last_post
+        more = len(groups[0]) >= 2 and j < len(toks) and (low(_split(toks[j])[1]) in NUM or _split(toks[j])[1].isdigit())   # 'artı doksan, beş yüz'
+        if plus and (len(groups) >= 2 or more or (i >= 2 and low(_split(toks[i - 2])[1]) in KODU)) and out and out[-1][1] == i - 1:
+            out[-1] = (_split(toks[i - 1])[0] + '+' + tok, i - 1, j)          # 0.6.14: 'artı doksan ...' -> +90 ...
+        else: out.append((tok, i, j))
+        i = j
     return out
 
 
-def _groups(words, after):
-    """Number words of one run -> written groups: parse() between 'çift' pairs (0.6.13), then dates (_date_groups) or zero joins (_zero_join)."""
+KODU = {'kodu', 'kod', 'kodum', 'kodumuz', 'kodunu'}
+
+
+def _country_code(toks, i):
+    """0.6.14: (plus, cc) for the number run starting at toks[i]. plus: 'artı' right before it, not after a number ('2 artı 2' stays), so the
+    run is written +<digits> when it looks like a phone number. cc: the run follows 'artı' or 'ülke kodu', where 'doksan <digit> yüz ...'
+    is Turkey's 90 and an operator / area code ('artı doksan beş yüz on beş' -> +90 515, not 95 115)."""
+    if i < 1: return False, False
+    a0, a, a1 = _split(toks[i - 1]); a = low(a)
+    p_ok = not a1 and not _split(toks[i])[0]
+    before = low(_split(toks[i - 2])[1]) if i >= 2 else ''
+    plus = a == 'artı' and p_ok and not (before in NUM or before.isdigit())
+    return plus, plus or (a in ('kodu', 'kodum') and before == 'ülke' and p_ok)
+
+
+def _groups(words, after, cc=False):
+    """Number words of one run -> written groups: parse() between 'çift' pairs (0.6.13), then dates (_date_groups) or zero joins (_zero_join).
+    0.6.14: cc (a country code position) splits 'doksan <digit> yüz' as 90 + <digit> yüz."""
     nums, seg, k = [], [], 0
+    if cc and len(words) >= 3 and words[0] == 'doksan' and words[1] in UNIT and words[2] == 'yüz': nums, k = ['90'], 1
     while k < len(words):
         if words[k] == 'çift':
             if seg: nums += parse(seg); seg = []

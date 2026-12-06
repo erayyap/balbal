@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.14
+
+- Turkish ITN writes phone numbers with a country code: 'artı' right before a phone-like number is '+', and after 'artı' or 'ülke kodu',
+  'doksan <digit> yüz ...' is Turkey's 90 and a 3-digit operator or area code: 'ülke kodu artı doksan beş yüz on beş sıfır otuz sıfır bir
+  otuz altı' -> 'ülke kodu +90 515 030 01 36' (was 'artı 95 115 030 01 36'). 'iki artı iki', 'artı KDV' and 'artı iki tane daha' keep
+  'artı'. Model outputs are unchanged.
+
 ## 0.6.13
 
 - Turkish ITN writes 'çift' + a digit as that digit twice: 'çift sıfır' -> '00' ('555 0 20 çift 0 92' -> '555 020 00 92'),

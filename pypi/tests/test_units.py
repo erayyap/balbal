@@ -136,6 +136,11 @@ def test_itn_car_models(spoken, written):
     ('iki çift ayakkabı', '2 çift ayakkabı'), ('çift beş yıldızlı', 'çift 5 yıldızlı'), ('çift, sıfır', 'çift, 0'),
     ('sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi', '0532 123 45 67'), ('sıfır iki bin beş', '0 2005'),
     ('sekiz sıfır üç sıfır sıfır üç üç', '8 0 3 0 0 3 3'), ('yirmi iki sıfır sıfır', '22 00'), ('sıfır elli beş sıfır yirmi sıfır bir on üç', '055 020 01 13'),
+    # 0.6.14: 'artı' before a phone number, Turkey's country code
+    ('Ülke kodu artı doksan beş yüz on beş sıfır otuz sıfır bir otuz altı.', 'Ülke kodu +90 515 030 01 36.'), ('artı doksan iki yüz on iki', '+90 212'),
+    ('artı doksan, beş yüz on beş', '+90, 515'), ('Ülke kodu artı doksan.', 'Ülke kodu +90.'), ('artı kırk dokuz yüz elli yedi', '+49 157'),
+    ('ülke kodu doksan beş yüz on beş', 'ülke kodu 90 515'), ('iki artı iki dört eder', '2 artı 2 4 eder'), ('yüzde on artı KDV', 'yüzde on artı KDV'),
+    ('artı iki tane daha', 'artı 2 tane daha'), ('artı iki, üç tane', 'artı 2, 3 tane'), ('doksan beş yüz on beş', '95 115'),
     ('sıfır bir sıfır bir doksan dokuz', '01 01 99'), ('on beş sıfır dokuz doksan dokuz', '15 09 99'), ('sıfır sıfır sıfır', '0 00'),
 ])
 def test_itn_decimals_and_dates(spoken, written):
