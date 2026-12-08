@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.15
+
+- Turkish ITN reads numbers spoken in pieces with commas as one number: in a comma-separated chain of number runs a lone bir / on / yüz /
+  altı / bin is a number too ('altı, bir, dokuz, sekiz' -> '6, 1, 9, 8', was 'altı, bir, 9, 8'; 'on iki, on, bin dokuz yüz seksen beş' ->
+  '12, 10, 1985'), and a piece of 2-4 digits read one by one is one group ('sıfır beş beş dokuz, üç dört üç' -> '0559, 343', 'artı dokuz
+  sıfır, beş üç iki' -> '+90, 532'). A chain with no other number stays as it is ('bir, bir şey').
+- 'çift' followed by a comma still doubles the next digit ('çift, sıfır beş' -> '005').
+- Zeros before the last single digit of a number are one group: 'sıfır sıfır dört' -> '004' (was '0 04'), 'çift sıfır yedi' -> '007' (was
+  '00 7'). Digit-by-digit dictation stays as it was. Model outputs are unchanged.
+
 ## 0.6.14
 
 - Turkish ITN writes phone numbers with a country code: 'artı' right before a phone-like number is '+', and after 'artı' or 'ülke kodu',

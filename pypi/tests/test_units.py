@@ -133,7 +133,7 @@ def test_itn_car_models(spoken, written):
     # 0.6.13: çift + digit, zero joins outside dates
     ('Beş yüz elli beş sıfır yirmi çift sıfır doksan iki.', '555 020 00 92.'), ('sıfır beş yüz elli beş çift beş üç iki çift sıfır', '0555 55 3 2 00'),
     ('Vergi no çift sıfır ile bitiyor.', 'Vergi no 00 ile bitiyor.'), ("Çift sıfırlı numara", "00'lı numara"), ('çift kişilik oda', 'çift kişilik oda'),
-    ('iki çift ayakkabı', '2 çift ayakkabı'), ('çift beş yıldızlı', 'çift 5 yıldızlı'), ('çift, sıfır', 'çift, 0'),
+    ('iki çift ayakkabı', '2 çift ayakkabı'), ('çift beş yıldızlı', 'çift 5 yıldızlı'), ('çift, sıfır', '00'),
     ('sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi', '0532 123 45 67'), ('sıfır iki bin beş', '0 2005'),
     ('sekiz sıfır üç sıfır sıfır üç üç', '8 0 3 0 0 3 3'), ('yirmi iki sıfır sıfır', '22 00'), ('sıfır elli beş sıfır yirmi sıfır bir on üç', '055 020 01 13'),
     # 0.6.14: 'artı' before a phone number, Turkey's country code
@@ -141,9 +141,25 @@ def test_itn_car_models(spoken, written):
     ('artı doksan, beş yüz on beş', '+90, 515'), ('Ülke kodu artı doksan.', 'Ülke kodu +90.'), ('artı kırk dokuz yüz elli yedi', '+49 157'),
     ('ülke kodu doksan beş yüz on beş', 'ülke kodu 90 515'), ('iki artı iki dört eder', '2 artı 2 4 eder'), ('yüzde on artı KDV', 'yüzde on artı KDV'),
     ('artı iki tane daha', 'artı 2 tane daha'), ('artı iki, üç tane', 'artı 2, 3 tane'), ('doksan beş yüz on beş', '95 115'),
-    ('sıfır bir sıfır bir doksan dokuz', '01 01 99'), ('on beş sıfır dokuz doksan dokuz', '15 09 99'), ('sıfır sıfır sıfır', '0 00'),
+    ('sıfır bir sıfır bir doksan dokuz', '01 01 99'), ('on beş sıfır dokuz doksan dokuz', '15 09 99'), ('sıfır sıfır sıfır', '000'),
 ])
 def test_itn_decimals_and_dates(spoken, written):
+    assert itn_text(spoken) == written
+
+
+@pytest.mark.parametrize('spoken,written', [   # 0.6.15: numbers read in pieces with commas, zeros before a last digit
+    ('sıfır seksen bir, yedi yüz elli altı, beş yüz seksen iki, otuz altı', '081, 756, 582, 36'), ('iki yüz, elli iki', '200, 52'),
+    ('altı, bir, dokuz, sekiz', '6, 1, 9, 8'), ('on iki, on, bin dokuz yüz seksen beş', '12, 10, 1985'), ('Bir, iki, üç.', '1, 2, 3.'),
+    ('On, on beş dakika sonra.', '10, 15 dakika sonra.'), ('sıfır beş beş dokuz, üç dört üç', '0559, 343'), ('on beş, sıfır dokuz, doksan dokuz', '15, 09, 99'),
+    ('çift sıfır yedi', '007'), ('sıfır sıfır dört', '004'), ('çift, sıfır beş', '005'), ('beş yüz otuz iki çift sıfır yedi', '532 007'),
+    ('artı doksan beş yüz on beş, yüz yirmi üç, kırk beş, altmış yedi', '+90 515, 123, 45, 67'),
+    ('artı dokuz sıfır, beş üç iki, bir iki üç, dört beş altı yedi', '+90, 532, 123, 4567'),
+    ('artı doksan, beş üç iki bir iki üç dört beş altı yedi', '+90, 5 3 2 1 2 3 4 5 6 7'),
+    # unchanged: no number in the comma chain, digit-by-digit dictation without commas, zeros after a single digit
+    ('bir, bir şey söyleyeceğim', 'bir, bir şey söyleyeceğim'), ('yüz, göz', 'yüz, göz'), ('saat bir, bir buçuk gibi', 'saat bir, bir buçuk gibi'),
+    ('sekiz sıfır üç sıfır sıfır üç üç', '8 0 3 0 0 3 3'), ('sekiz sıfır sıfır dört', '8 0 04'), ('çift beş', 'çift 5'), ('On.', 'On.'),
+])
+def test_itn_comma_pieces(spoken, written):
     assert itn_text(spoken) == written
 
 

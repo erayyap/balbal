@@ -63,6 +63,15 @@ The balbal models are trained on words-only labels, so it writes numbers as word
   - After 'artı' or 'ülke kodu', 'doksan <digit> yüz ...' is Turkey's 90 and a 3-digit operator / area code ('artı doksan beş yüz on beş'
     -> '+90 515', was '95 115'). Elsewhere 'doksan beş yüz on beş' is still 95 115.
 
+  0.6.15: numbers read in pieces with commas, zeros before a last digit.
+  - Number runs separated only by commas are one number read in pieces. In such a chain a lone bir / on / yüz / altı / bin is a number too
+    ('altı, bir, dokuz, sekiz' -> '6, 1, 9, 8', was 'altı, bir, 9, 8'; 'on iki, on, bin dokuz yüz seksen beş' -> '12, 10, 1985'), and a piece of
+    2-4 digits read one by one is one group ('sıfır beş beş dokuz, üç dört üç' -> '0559, 343', 'artı dokuz sıfır, beş üç iki' -> '+90, 532').
+    A chain with no number other than lone ambiguous words stays as it is ('bir, bir şey').
+  - 'çift' followed by a comma still doubles the next digit ('çift, sıfır beş' -> '005').
+  - Zeros before the last single digit of a run are one group: 'sıfır sıfır dört' -> '004' (was '0 04'), 'çift sıfır yedi' -> '007' (was '00 7');
+    not after a single digit, so digit-by-digit dictation stays.
+
 Known ambiguity: 'doksan bir' for a spoken 'doksan, bir' reads as 91.
 """
 import re
@@ -308,7 +317,7 @@ def _digit_word(c):
 def _cift(toks, j):
     """0.6.13: 'çift' at toks[j] directly followed by a digit word (no punctuation between) -> that digit word, else None."""
     p0, c, p1 = _split(toks[j])
-    if low(c) not in ('çift', 'cift') or p1 or j + 1 >= len(toks): return None
+    if low(c) not in ('çift', 'cift') or p1 not in ('', ',') or j + 1 >= len(toks): return None   # 0.6.15: 'çift, sıfır' = 'çift sıfır'
     q0, d, _ = _split(toks[j + 1])
     return None if q0 else _digit_word(d)
 
@@ -317,7 +326,7 @@ def _number_runs(toks):
     """Tokens -> [(output token, first input index, end input index)] for maximal number-word runs (the 0.6.3 ITN).
     0.6.13: 'çift' + a digit word inside a run is that digit twice ('çift sıfır' -> 00); a run may start with 'çift sıfır', or with 'çift'
     + another digit when a number word follows ('çift beş üç' -> 55 3), but not with 'çift beş' alone."""
-    out, i = [], 0
+    out, i, num, amb = [], 0, set(), set()   # num / amb: indexes in out of number runs / lone ambiguous number words (0.6.15)
     while i < len(toks):
         pre, core, post = _split(toks[i])
         d0 = _cift(toks, i)
@@ -336,7 +345,9 @@ def _number_runs(toks):
             words.append(low(c)); j += 1; last_post = p1
             if p1: break
         if (len(words) == 1 and words[0] in AMBIG) or words[0] == 'milyon':   # 0.6.12: a milyon with no number before it stays a word
-            out.append((toks[i], i, i + 1)); i += 1; continue
+            out.append((toks[i], i, i + 1)); i += 1
+            if len(words) == 1 and words[0] in AMBIG and j == i: amb.add(len(out) - 1)
+            continue
         after = low(_split(toks[j])[1]) if j < len(toks) else ''
         plus, cc = _country_code(toks, i)
         groups = _groups(words, after, cc)
@@ -345,7 +356,31 @@ def _number_runs(toks):
         if plus and (len(groups) >= 2 or more or (i >= 2 and low(_split(toks[i - 2])[1]) in KODU)) and out and out[-1][1] == i - 1:
             out[-1] = (_split(toks[i - 1])[0] + '+' + tok, i - 1, j)          # 0.6.14: 'artı doksan ...' -> +90 ...
         else: out.append((tok, i, j))
+        num.add(len(out) - 1)
         i = j
+    return _comma_chains(out, num, amb)
+
+
+AMBVAL = dict(bir='1', on='10', yüz='100', altı='6', bin='1000')
+_GROUPS = re.compile(r'^\d+( \d+)*$')
+
+
+def _comma_chains(out, num, amb):
+    """0.6.15: number runs separated only by commas ('sıfır seksen bir, yedi yüz elli altı, beş yüz seksen iki') are one spoken number read
+    in pieces. In such a chain (two or more pieces, at least one of them a number that is not a lone ambiguous word) a lone bir / on / yüz /
+    altı / bin is a number too ('altı, bir, dokuz, sekiz' -> '6, 1, 9, 8'; 'on iki, on, bin dokuz yüz seksen beş' -> '12, 10, 1985'), and a
+    piece of 2-4 digits read one by one is one group ('sıfır beş beş dokuz, üç dört üç' -> '0559, 343'; a longer one stays spaced)."""
+    k = 0
+    while k < len(out):
+        if k not in num and k not in amb: k += 1; continue
+        m = k
+        while m + 1 < len(out) and (m + 1 in num or m + 1 in amb) and _split(out[m][0])[2] == ',' and not _split(out[m + 1][0])[0]: m += 1
+        if m > k and any(x in num for x in range(k, m + 1)):
+            for x in range(k, m + 1):
+                tok, i, j = out[x]; pre, core, post = _split(tok)
+                if x in amb: out[x] = (pre + AMBVAL[low(core)] + post, i, j)
+                elif _GROUPS.match(core) and 2 <= len(core.split()) <= 4 and all(len(g) == 1 for g in core.split()): out[x] = (pre + core.replace(' ', '') + post, i, j)
+        k = m + 1
     return out
 
 
@@ -398,6 +433,8 @@ def _zero_join(nums):
         if m > k and (m == n or len(nums[m]) > 1):
             out += ['0' + nums[x + 1] for x in range(k, m, 2)]; k = m; continue
         out.append(nums[k]); k += 1
+    if len(out) >= 2 and (len(out) == 2 or len(out[-3]) > 1) and (out[-2:-1] == ['00'] and len(out[-1]) == 1 or out[-2:-1] == ['0'] and len(out[-1]) == 2 and out[-1][0] == '0'):
+        out[-2:] = [out[-2] + out[-1]]       # 0.6.15: run-final zeros + one digit: 'sıfır sıfır dört' -> 004, 'çift sıfır yedi' -> 007 (not after a single digit)
     return out
 
 
