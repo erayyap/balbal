@@ -1,7 +1,8 @@
 """macOS arm64 and Windows x86-64 wheels with the native parts compiled in (Linux: build_wheels.sh in the manylinux image).
 Run it with each Python the wheel is for (3.11, 3.12), from the repository root:
   python pypi/build_wheel.py      -> pypi/wheelhouse/balbal-VERSION-cpXY-cpXY-{macosx_14_0_arm64,win_amd64}.whl
-Needs pybind11==2.10.4, flashlight-text==0.0.7, setuptools, build==1.3.0 and wheel==0.45.1 in that Python, and
+Needs pybind11==2.10.4, flashlight-text==0.0.7, setuptools, build==1.3.0 and wheel==0.45.1 in that Python, Rust (cargo) for the
+miskal engine, and
   macOS:   the Xcode Command Line Tools (clang++). The wheel targets macOS 14+, as onnxruntime 1.30+ does.
   Windows: the Visual Studio Build Tools (MSVC, for the decoder extensions: the binding ABI must match flashlight-text's MSVC
            build) and LLVM's clang++ (for the operator library, which uses GCC builtins and the -march levels).
@@ -44,6 +45,19 @@ def operator_libraries():
             run([cxx, '-shared', *link_flags, Path(tmp) / 'pkm_read.o', Path(tmp) / 'relpos.o', '-o', NATIVE / name])
 
 
+def miskal_engine():
+    """The miskal engine's C API library (Rust, ../miskal; needs cargo): liblct_engine.dylib on macOS (arm64, portable kernels),
+    lct_engine_v2.dll / lct_engine_v3.dll on Windows (x86-64-v2 / v3, static C runtime; the GEMM kernels pick AVX-512 VNNI / AVX-VNNI
+    / AVX2 at run time either way)."""
+    manifest = ROOT / 'miskal' / 'Cargo.toml'
+    builds = [('liblct_engine.dylib', 'liblct_engine.dylib', '')] if sys.platform == 'darwin' else \
+        [('lct_engine.dll', f'lct_engine_{level}.dll', f'-C target-cpu=x86-64-{level} -C target-feature=+crt-static') for level in ('v2', 'v3')]
+    for built, name, flags in builds:
+        with tempfile.TemporaryDirectory() as tmp:
+            run(['cargo', 'build', '--release', '--lib', '--manifest-path', manifest, '--target-dir', tmp], env={**os.environ, 'RUSTFLAGS': flags})
+            shutil.copy(Path(tmp) / 'release' / built, NATIVE / name)
+
+
 def main():
     if sys.platform == 'darwin':
         os.environ.setdefault('MACOSX_DEPLOYMENT_TARGET', '14.0')
@@ -56,6 +70,7 @@ def main():
     for f in NATIVE.iterdir():
         if f.suffix in ('.so', '.pyd', '.dll', '.dylib'): f.unlink()
     operator_libraries()
+    miskal_engine()
     for f in NATIVE.iterdir():
         if f.suffix in ('.lib', '.exp'): f.unlink()   # the linker's import library of each DLL
     if sys.platform == 'win32': build_native.build_kenlm(NATIVE)

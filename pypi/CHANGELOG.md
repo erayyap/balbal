@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- miskal-en and miskal-en-lm: tiny English speech recognition models (5.9 MB, and 7.7 MB with their language model; Apache 2.0) on the
+  miskal Rust engine, through the same API: `balbal run --model miskal-en speech.wav`, `balbal.load('miskal-en-lm')`, `balbal serve
+  --model miskal-en`. Mean WER over seven English test sets: 11.34 % (miskal-en), 10.67 % (miskal-en-lm). The wheel carries the engine
+  (`balbal/_native/liblct_engine_{v2,v3}`, picked per CPU like the operator library; macOS arm64: portable kernels, slower) and decodes
+  with the settings behind the reported scores; on 16 kHz clips up to 40 s the text is the same as the engine's own CLI.
+- The miskal models are offline only: lowercase words, numbers as words, no punctuation, no per-word timestamps (`--format srt / vtt`
+  and `balbal live` refuse them), no hotwords or domain LM. Audio longer than 40 s is cut at its quietest 100 ms between 25 and 40 s of
+  each piece; input below -65 dBFS RMS is silence (empty text).
+- miskal engine 0.2.0: the C API gains `lct_load_json` (external language model, the tr / en decoding presets and their overrides),
+  `lct_last_error` and `lct_version`.
+
 ## 0.6.15
 
 - Turkish ITN reads numbers spoken in pieces with commas as one number: in a comma-separated chain of number runs a lone bir / on / yüz /
