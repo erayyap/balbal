@@ -165,6 +165,10 @@ pub struct Model {
     head_norm: Vec<f32>,
     pub head: Linear,
     pub rnnt: Option<Rnnt>,
+    /// built-in LM of a factorized transducer and its learned weight (lm_beta)
+    pub ilm: Option<(crate::tlm::Tlm, f32)>,
+    /// external LM for shallow fusion (attached after loading)
+    pub xlm: Option<crate::tlm::Tlm>,
     pub n_params: usize,
     pub file_bytes: usize,
     /// |p| at or below this is skipped in the CTC feedback embedding (0 = exact)
@@ -233,7 +237,7 @@ impl Model {
         let lct = crate::lct2::read(path)?;
         let file_bytes = lct.file_bytes;
         let cfg = Config::from_json(&lct.config)?;
-        let n_params: usize = lct.q.values().map(|t| t.numel()).sum::<usize>() + lct.small.values().map(|t| t.data.len()).sum::<usize>();
+        let mut n_params: usize = lct.q.values().map(|t| t.numel()).sum::<usize>() + lct.small.values().map(|t| t.data.len()).sum::<usize>();
         let mut l = Loader::new(lct, kernel, rnnt_exact);
         let c = &cfg;
         let ch = c.stem_channels;
@@ -318,6 +322,18 @@ impl Model {
         } else {
             None
         };
+        let ilm = if c.factorized_lm {
+            let blob = l.lct.vocab_lm_blob()?.ok_or("factorized_lm model without vocab_lm")?;
+            let lm = crate::tlm::Tlm::parse(&blob, kernel)?;
+            if lm.cfg.vocab != c.vocab_size {
+                return Err("built-in LM vocabulary differs from the model's".into());
+            }
+            let beta = l.small("lm_beta")?;
+            n_params += lm.n_params;
+            Some((lm, beta[0]))
+        } else {
+            None
+        };
         let left = l.leftover();
         if !left.is_empty() {
             return Err(format!("unused tensors in file (unsupported model variant?): {left:?}"));
@@ -338,6 +354,8 @@ impl Model {
             head_norm,
             head,
             rnnt,
+            ilm,
+            xlm: None,
             n_params,
             file_bytes,
             fb_skip: 0.0,
@@ -378,6 +396,12 @@ impl Model {
         let mut tot: usize = self.linears_mut().iter().map(|l| l.ram_bytes()).sum();
         if let Some(r) = &self.rnnt {
             tot += r.emb.ram_bytes() + r.pred_proj.ram_bytes() + r.enc_proj.ram_bytes() + r.out.ram_bytes() + (r.conv_w.len() + r.conv_b.len()) * 4;
+        }
+        if let Some((l, _)) = &self.ilm {
+            tot += l.weight_ram_bytes();
+        }
+        if let Some(l) = &self.xlm {
+            tot += l.weight_ram_bytes();
         }
         tot
     }
@@ -1108,6 +1132,15 @@ impl Rnnt {
             g[o] = s.max(0.0);
         }
         self.pred_proj.forward(g, 1, out);
+    }
+
+    pub fn joint_dim(&self) -> usize {
+        self.enc_proj.n
+    }
+
+    /// joint output layer on n rows of tanh activations (n x J) -> logits (n x (V + 1))
+    pub fn out_rows(&self, h: &[f32], n: usize, out: &mut [f32]) {
+        self.out.forward(h, n, out);
     }
 
     pub fn enc_proj(&self, enc: &[f32], t: usize) -> Vec<f32> {

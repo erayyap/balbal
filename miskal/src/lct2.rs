@@ -1,5 +1,7 @@
 //! `.lct2` reader: entropy-coded quantized codes (rANS via constriction, or zstd) + fp16 scales + fp16 small tensors.
 //! Layout (see stt/loopctc_v2/export_v2.py): b'LCT2' | u8 header codec (0 raw json, 1 zstd) | u32 header length | header | payload.
+//! Also reads LCT3, the lossless repack of stt/loopctc_v2/pack3.py: same tensors, the fp16 scales of all quantized tensors
+//! in one byte-plane zstd stream (tensor soff/slen index the decoded stream), small tensors likewise, built-in LM as TLM2.
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
@@ -69,6 +71,10 @@ pub struct Lct2 {
     pub q: HashMap<String, QEntry>,
     pub small: HashMap<String, SmallTensor>,
     pub file_bytes: usize,
+    /// payload range of the built-in LM (TLM1 or TLM2 blob) of a factorized transducer
+    pub vocab_lm: Option<(usize, usize)>,
+    /// LCT3: the decoded scales stream
+    scales3: Option<Vec<u8>>,
     src: Src,
     base: usize,
     payload_len: usize,
@@ -104,6 +110,14 @@ impl Lct2 {
         Some(self.decode(name, e))
     }
 
+    /// The built-in LM blob, if any.
+    pub fn vocab_lm_blob(&self) -> Result<Option<Vec<u8>>, String> {
+        match self.vocab_lm {
+            Some((off, len)) => Ok(Some(self.bytes(off, len)?.into_owned())),
+            None => Ok(None),
+        }
+    }
+
     /// payload bytes [off, off + len)
     fn bytes(&self, off: usize, len: usize) -> Result<std::borrow::Cow<'_, [u8]>, String> {
         if off + len > self.payload_len {
@@ -135,7 +149,10 @@ impl Lct2 {
         if codes.iter().any(|&c| (c as i32).abs() > qmax) {
             return Err(format!("{name}: code out of range"));
         }
-        let scales = f16_slice(&self.bytes(e.soff, e.slen)?);
+        let scales = match &self.scales3 {
+            Some(s) => f16_slice(s.get(e.soff..e.soff + e.slen).ok_or_else(|| format!("{name}: scales out of range"))?),
+            None => f16_slice(&self.bytes(e.soff, e.slen)?),
+        };
         let want = if e.group == 0 { e.shape[0] } else { e.n.div_ceil(e.group) };
         if scales.len() != want {
             return Err(format!("{name}: {} scales, expected {want}", scales.len()));
@@ -177,6 +194,93 @@ pub fn unzstd(b: &[u8]) -> Result<Vec<u8>, String> {
     let mut dec = ruzstd::decoding::StreamingDecoder::new(b).map_err(|e| format!("zstd: {e:?}"))?;
     let mut out = Vec::new();
     dec.read_to_end(&mut out).map_err(|e| format!("zstd: {e}"))?;
+    Ok(out)
+}
+
+/// fp16 stream codecs of pack3.py: raw, zstd, planes-zstd (low bytes then high bytes, zstd).
+pub fn dec_stream(codec: &str, b: &[u8]) -> Result<Vec<u8>, String> {
+    match codec {
+        "raw" => Ok(b.to_vec()),
+        "zstd" => unzstd(b),
+        "planes-zstd" => {
+            let p = unzstd(b)?;
+            if p.len() % 2 != 0 {
+                return Err("planes: odd length".into());
+            }
+            let h = p.len() / 2;
+            let mut out = vec![0u8; p.len()];
+            for i in 0..h {
+                out[2 * i] = p[i];
+                out[2 * i + 1] = p[h + i];
+            }
+            Ok(out)
+        }
+        c => Err(format!("unknown stream codec {c}")),
+    }
+}
+
+/// TLM2 (pack3.py) -> the exact TLM1 bytes it was made from.
+pub fn tlm2_to_tlm1(blob: &[u8]) -> Result<Vec<u8>, String> {
+    if blob.len() < 8 || &blob[..4] != b"TLM2" {
+        return Err("not a TLM2 blob".into());
+    }
+    let hlen = u32::from_le_bytes([blob[4], blob[5], blob[6], blob[7]]) as usize;
+    let h: serde_json::Value = serde_json::from_slice(&unzstd(blob.get(8..8 + hlen).ok_or("tlm2: truncated header")?)?)
+        .map_err(|e| format!("tlm2 header json: {e}"))?;
+    let enc = &blob[8 + hlen..];
+    let eget = |off: usize, len: usize| enc.get(off..off + len).ok_or_else(|| "tlm2: payload out of range".to_string());
+    let plen = jusize(&h, "plen")?;
+    let mut pay = vec![0u8; plen];
+    for c in h.get("codes").and_then(|x| x.as_array()).ok_or("tlm2: no codes")? {
+        let (off, len) = (jusize(c, "off")?, jusize(c, "len")?);
+        let kind = jstr(c, "kind")?;
+        let per = match kind {
+            "trit5" => 5,
+            "nib4" => 2,
+            k => return Err(format!("tlm2: unknown code kind {k}")),
+        };
+        let cb = eget(jusize(c, "eoff")?, jusize(c, "elen")?)?;
+        let sym = match jstr(c, "codec")? {
+            "rans" => {
+                let counts: Vec<u64> = c.get("counts").and_then(|x| x.as_array()).ok_or("tlm2: rans without counts")?.iter().map(|x| x.as_u64().unwrap_or(0)).collect();
+                rans_decode(cb, len * per, &counts)?
+            }
+            "zstd" => unzstd(cb)?,
+            k => return Err(format!("tlm2: unknown codec {k}")),
+        };
+        if sym.len() != len * per || off + len > plen {
+            return Err("tlm2: code stream size mismatch".into());
+        }
+        let dst = &mut pay[off..off + len];
+        for (i, d) in dst.iter_mut().enumerate() {
+            let s = &sym[i * per..i * per + per];
+            *d = if per == 5 { s[0] + 3 * s[1] + 9 * s[2] + 27 * s[3] + 81 * s[4] } else { s[0] | (s[1] << 4) };
+        }
+    }
+    for key in ["f16", "raw"] {
+        let m = h.get(key).ok_or("tlm2: missing stream")?;
+        let ranges = m.get("ranges").and_then(|x| x.as_array()).ok_or("tlm2: ranges")?;
+        if ranges.is_empty() {
+            continue;
+        }
+        let data = dec_stream(jstr(m, "codec")?, eget(jusize(m, "eoff")?, jusize(m, "elen")?)?)?;
+        let mut p = 0usize;
+        for r in ranges {
+            let r = r.as_array().ok_or("tlm2: bad range")?;
+            let (o, n) = (r.first().and_then(|x| x.as_u64()).ok_or("tlm2: bad range")? as usize, r.get(1).and_then(|x| x.as_u64()).ok_or("tlm2: bad range")? as usize);
+            if o + n > plen || p + n > data.len() {
+                return Err("tlm2: stream range out of bounds".into());
+            }
+            pay[o..o + n].copy_from_slice(&data[p..p + n]);
+            p += n;
+        }
+    }
+    let hb = jstr(&h, "tlm1_header")?.as_bytes();
+    let mut out = Vec::with_capacity(8 + hb.len() + plen);
+    out.extend_from_slice(b"TLM1");
+    out.extend_from_slice(&(hb.len() as u32).to_le_bytes());
+    out.extend_from_slice(hb);
+    out.extend_from_slice(&pay);
     Ok(out)
 }
 
@@ -223,7 +327,7 @@ pub fn read(path: &str) -> Result<Lct2, String> {
     let file_len = f.metadata().map_err(err)?.len() as usize;
     let mut head = [0u8; 9];
     f.read_exact(&mut head).map_err(|_| format!("{path}: not an LCT2 file"))?;
-    if &head[..4] != b"LCT2" {
+    if &head[..4] != b"LCT2" && &head[..4] != b"LCT3" {
         return Err(format!("{path}: not an LCT2 file"));
     }
     let hlen = u32::from_le_bytes([head[5], head[6], head[7], head[8]]) as usize;
@@ -234,7 +338,7 @@ pub fn read(path: &str) -> Result<Lct2, String> {
     f.read_exact(&mut hb).map_err(err)?;
     let base = 9 + hlen;
     let src = Src::File(Mutex::new(f));
-    let mut l = build(head[4], &hb, src, base, file_len - base)?;
+    let mut l = build(&head[..4] == b"LCT3", head[4], &hb, src, base, file_len - base)?;
     l.file_bytes = file_len;
     Ok(l)
 }
@@ -254,21 +358,32 @@ pub fn trim_heap() {
 
 /// Parse a `.lct2` held in memory.
 pub fn parse(blob: &[u8]) -> Result<Lct2, String> {
-    if blob.len() < 9 || &blob[..4] != b"LCT2" {
+    if blob.len() < 9 || (&blob[..4] != b"LCT2" && &blob[..4] != b"LCT3") {
         return Err("not an LCT2 file".into());
     }
     let hlen = u32::from_le_bytes([blob[5], blob[6], blob[7], blob[8]]) as usize;
     let hb = blob.get(9..9 + hlen).ok_or("truncated header")?;
     let base = 9 + hlen;
-    let mut l = build(blob[4], hb, Src::Mem(blob.to_vec()), base, blob.len() - base)?;
+    let mut l = build(&blob[..4] == b"LCT3", blob[4], hb, Src::Mem(blob.to_vec()), base, blob.len() - base)?;
     l.file_bytes = blob.len();
     Ok(l)
 }
 
-fn build(hcodec: u8, hb: &[u8], src: Src, base: usize, payload_len: usize) -> Result<Lct2, String> {
+fn build(v3: bool, hcodec: u8, hb: &[u8], src: Src, base: usize, payload_len: usize) -> Result<Lct2, String> {
     let hjson = if hcodec == 1 { unzstd(hb)? } else { hb.to_vec() };
     let header: serde_json::Value = serde_json::from_slice(&hjson).map_err(|e| format!("header json: {e}"))?;
-    let mut l = Lct2 { config: serde_json::Value::Null, q: HashMap::new(), small: HashMap::new(), file_bytes: 0, src, base, payload_len };
+    let mut l = Lct2 { config: serde_json::Value::Null, q: HashMap::new(), small: HashMap::new(), file_bytes: 0, vocab_lm: None, scales3: None, src, base, payload_len };
+    if v3 {
+        let sc = header.get("scales").ok_or("header: no scales stream")?;
+        let raw = l.bytes(jusize(sc, "off")?, jusize(sc, "len")?)?;
+        let s = dec_stream(jstr(sc, "codec")?, &raw)?;
+        drop(raw);
+        if s.len() != jusize(sc, "raw_len")? {
+            return Err("scales stream: size mismatch".into());
+        }
+        l.scales3 = Some(s);
+    }
+    let s_len = l.scales3.as_ref().map(|s| s.len());
 
     let mut q = HashMap::new();
     for t in header.get("tensors").and_then(|x| x.as_array()).ok_or("header: no tensors")? {
@@ -300,7 +415,7 @@ fn build(hcodec: u8, hb: &[u8], src: Src, base: usize, payload_len: usize) -> Re
             soff: jusize(t, "soff")?,
             slen: jusize(t, "slen")?,
         };
-        if e.off + e.len > payload_len || e.soff + e.slen > payload_len {
+        if e.off + e.len > payload_len || e.soff + e.slen > s_len.unwrap_or(payload_len) {
             return Err(format!("{name}: payload out of range"));
         }
         q.insert(name, e);
@@ -309,7 +424,7 @@ fn build(hcodec: u8, hb: &[u8], src: Src, base: usize, payload_len: usize) -> Re
 
     let sm = header.get("small").ok_or("header: no small")?;
     let raw = l.bytes(jusize(sm, "off")?, jusize(sm, "len")?)?;
-    let sbuf = if jstr(sm, "codec")? == "zstd" { unzstd(&raw)? } else { raw.to_vec() };
+    let sbuf = dec_stream(jstr(sm, "codec")?, &raw)?;
     drop(raw);
     let arr = f16_slice(&sbuf);
     let names = sm.get("names").and_then(|x| x.as_array()).ok_or("header: small names")?;
@@ -322,6 +437,13 @@ fn build(hcodec: u8, hb: &[u8], src: Src, base: usize, payload_len: usize) -> Re
         let data = arr.get(o..o + n).ok_or("small tensors truncated")?.to_vec();
         o += n;
         small.insert(nm.as_str().ok_or("bad small name")?.to_string(), SmallTensor { shape, data });
+    }
+    if let Some(vm) = header.get("vocab_lm").filter(|x| !x.is_null()) {
+        let (off, len) = (jusize(vm, "off")?, jusize(vm, "len")?);
+        if off + len > payload_len {
+            return Err("vocab_lm: payload out of range".into());
+        }
+        l.vocab_lm = Some((off, len));
     }
     l.config = header.get("config").cloned().ok_or("header: no config")?;
     l.small = small;

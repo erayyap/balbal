@@ -61,7 +61,7 @@ pub unsafe extern "C" fn lct_load(model_path: *const c_char, spm_path: *const c_
     } else {
         Decoder::RnntGreedy
     };
-    let opts = Opts { loops: model.cfg.loops_eval, decoder, blank_bias: 0.0, max_sym: 3 };
+    let opts = Opts { loops: model.cfg.loops_eval, decoder, blank_bias: 0.0, max_sym: 3, lm: None };
     Box::into_raw(Box::new(LctHandle { model, spm, opts }))
 }
 

@@ -30,6 +30,15 @@ opts:
   --act-f16          with --kernel f32: round every GEMM input/output to fp16 (accuracy simulation of fp16 activations)
   --act-group G      int8 kernel: one activation scale per G channels (multiple of 64; default 0 = one per token)
   --tight            store ternary at 1.6 bits and int3 at 3 bits (bit-exact, less RAM, a little slower)
+
+LM decode (multi-offset RNN-T beam + LM fusion + exact rescoring of the union of the N-best lists):
+  --preset P         tr: built-in LM at its learned weight, beam 8, CTC 0.2, 8 loops, offsets 0/427/853, RMS -20 dB
+                     en: needs --lm; beam 8, blank bias -0.5, CTC 0.5, LM 0.3, insertion bonus 1.0, same loops/offsets/RMS
+  --lm FILE.tlm      external ternary LM (shallow fusion)
+  --offsets A,B,..   front padding in samples, one encoder pass each   --ctc-weight F   --lm-weight F   --ins-bonus F
+  --rms-db F         per-clip RMS normalisation target (0 = off)       (--beam, --blank-bias, --loops override the preset)
+  --threads N        the offsets are encoded and rescored in parallel (one thread each, so up to 3 help)
+  Greedy decoding of a model with a built-in LM also uses that LM (at its learned weight).
 ";
 
 struct Args {
@@ -45,12 +54,13 @@ struct Args {
     act_f16: bool,
     act_group: usize,
     jobs: usize,
+    lm_path: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let mut pos = Vec::new();
-    let mut opts = Opts { loops: 0, decoder: Decoder::RnntGreedy, blank_bias: 0.0, max_sym: 3 };
+    let mut opts = Opts { loops: 0, decoder: Decoder::RnntGreedy, blank_bias: 0.0, max_sym: 3, lm: None };
     let (mut threads, mut kernel, mut limit, mut repeat, mut fb_skip) = (1usize, "int8".to_string(), 0usize, 3usize, None);
     let mut rnnt_exact = false;
     let mut tight = false;
@@ -58,14 +68,32 @@ fn parse_args() -> Result<Args, String> {
     let mut act_group = 0usize;
     let mut jobs = 1usize;
     let mut beam = 4usize;
+    let mut beam_set = false;
+    let mut bb_set = false;
     let mut dec = "rnnt".to_string();
+    let mut preset: Option<String> = None;
+    let mut lm_path: Option<String> = None;
+    let (mut offsets, mut ctc_w, mut lm_w, mut ins, mut rms_db): (Option<Vec<usize>>, Option<f64>, Option<f64>, Option<f64>, Option<f64>) = (None, None, None, None, None);
     while let Some(a) = it.next() {
         let mut val = |n: &str| it.next().ok_or_else(|| format!("{n} needs a value"));
         match a.as_str() {
             "--loops" => opts.loops = val("--loops")?.parse().map_err(|_| "bad --loops")?,
             "--decoder" => dec = val("--decoder")?,
-            "--beam" => beam = val("--beam")?.parse().map_err(|_| "bad --beam")?,
-            "--blank-bias" => opts.blank_bias = val("--blank-bias")?.parse().map_err(|_| "bad --blank-bias")?,
+            "--beam" => {
+                beam = val("--beam")?.parse().map_err(|_| "bad --beam")?;
+                beam_set = true;
+            }
+            "--blank-bias" => {
+                opts.blank_bias = val("--blank-bias")?.parse().map_err(|_| "bad --blank-bias")?;
+                bb_set = true;
+            }
+            "--preset" => preset = Some(val("--preset")?),
+            "--lm" => lm_path = Some(val("--lm")?),
+            "--offsets" => offsets = Some(val("--offsets")?.split(',').map(|x| x.trim().parse::<usize>()).collect::<Result<_, _>>().map_err(|_| "bad --offsets")?),
+            "--ctc-weight" => ctc_w = Some(val("--ctc-weight")?.parse().map_err(|_| "bad --ctc-weight")?),
+            "--lm-weight" => lm_w = Some(val("--lm-weight")?.parse().map_err(|_| "bad --lm-weight")?),
+            "--ins-bonus" => ins = Some(val("--ins-bonus")?.parse().map_err(|_| "bad --ins-bonus")?),
+            "--rms-db" => rms_db = Some(val("--rms-db")?.parse().map_err(|_| "bad --rms-db")?),
             "--threads" => threads = val("--threads")?.parse().map_err(|_| "bad --threads")?,
             "--kernel" => kernel = val("--kernel")?,
             "--limit" => limit = val("--limit")?.parse().map_err(|_| "bad --limit")?,
@@ -92,7 +120,43 @@ fn parse_args() -> Result<Args, String> {
         "ctc" => Decoder::Ctc,
         d => return Err(format!("unknown decoder {d}")),
     };
-    Ok(Args { pos, opts, threads, kernel, limit, repeat, fb_skip, rnnt_exact, tight, act_f16, act_group, jobs })
+    if let Some(p) = preset {
+        let mut lo = match p.as_str() {
+            "tr" => lct_engine::lmdec::LmOpts::tr(),
+            "en" => lct_engine::lmdec::LmOpts::en(),
+            p => return Err(format!("unknown preset {p} (tr | en)")),
+        };
+        if opts.loops > 0 {
+            lo.loops = opts.loops;
+        }
+        if beam_set {
+            lo.beam = beam;
+        }
+        if bb_set {
+            lo.blank_bias = opts.blank_bias;
+        }
+        if let Some(x) = offsets {
+            lo.offsets = x;
+        }
+        if let Some(x) = ctc_w {
+            lo.ctc_weight = x;
+        }
+        if let Some(x) = lm_w {
+            lo.lm_weight = x;
+        }
+        if let Some(x) = ins {
+            lo.ins_bonus = x;
+        }
+        if let Some(x) = rms_db {
+            lo.rms_db = x;
+        }
+        if lo.offsets.is_empty() || lo.beam == 0 {
+            return Err("--offsets and --beam must be non-empty / positive".into());
+        }
+        opts.loops = lo.loops;
+        opts.lm = Some(lo);
+    }
+    Ok(Args { pos, opts, threads, kernel, limit, repeat, fb_skip, rnnt_exact, tight, act_f16, act_group, jobs, lm_path })
 }
 
 fn load_wave(path: &str, sr_want: usize) -> Result<Vec<f32>, String> {
@@ -113,6 +177,23 @@ fn load_model(path: &str, a: &Args) -> Result<Model, String> {
     lct_engine::kernels::set_act_f16(a.act_f16);
     lct_engine::kernels::set_act_group(a.act_group);
     let mut m = Model::load_with(path, k, a.rnnt_exact)?;
+    if let Some(p) = &a.lm_path {
+        let lm = lct_engine::tlm::Tlm::read(p, k)?;
+        if lm.cfg.vocab != m.cfg.vocab_size {
+            return Err(format!("{p}: LM vocabulary {} != model vocabulary {}", lm.cfg.vocab, m.cfg.vocab_size));
+        }
+        m.xlm = Some(lm);
+    }
+    if let Some(lo) = &a.opts.lm {
+        if m.rnnt.is_none() {
+            return Err("LM decode needs an RNN-T model".into());
+        }
+        if lo.lm_weight != 0.0 && m.xlm.is_none() {
+            return Err("this preset needs an external LM (--lm FILE.tlm)".into());
+        }
+    } else if m.ilm.is_some() && matches!(a.opts.decoder, Decoder::RnntBeam(_)) {
+        return Err("--decoder beam does not use the built-in LM; use --preset tr (or greedy)".into());
+    }
     m.fb_skip = a.fb_skip.unwrap_or(if a.kernel == "ref" || a.kernel == "f32" { 0.0 } else { 1e-4 });
     Ok(m)
 }
@@ -209,6 +290,8 @@ fn run() -> Result<(), String> {
                     "weight_ram_bytes": m.weight_ram_bytes(), "rss_after_load": cur,
                     "kernel": format!("{}{}/{}", a.kernel, if a.tight { "-tight" } else { "" }, lct_engine::kernels::describe()),
                     "config": format!("{:?}", m.cfg),
+                    "builtin_lm": m.ilm.as_ref().map(|(l, beta)| serde_json::json!({"params": l.n_params, "beta": beta, "config": format!("{:?}", l.cfg)})),
+                    "external_lm": m.xlm.as_ref().map(|l| serde_json::json!({"params": l.n_params, "file_bytes": l.file_bytes, "config": format!("{:?}", l.cfg)})),
                 })
             );
         }
@@ -363,5 +446,9 @@ fn main() {
         std::process::exit(1);
     }
     lct_engine::prof::report();
+    if std::env::var("LCT_PROF").map(|v| v == "1").unwrap_or(false) {
+        use std::sync::atomic::Ordering::Relaxed;
+        eprintln!("lattice rows {} of {} (full-lattice candidates {}); LM tokens {}", lct_engine::lmdec::ROWS.load(Relaxed), lct_engine::lmdec::ALLROWS.load(Relaxed), lct_engine::lmdec::FULL.load(Relaxed), lct_engine::tlm::Tlm::step_tokens());
+    }
     let _ = std::io::stdout().flush();
 }

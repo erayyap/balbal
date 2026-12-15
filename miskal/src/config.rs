@@ -35,6 +35,8 @@ pub struct Config {
     pub rnnt: bool,
     pub pred_dim: usize,
     pub joint_dim: usize,
+    /// factorized transducer with a built-in ternary LM on the vocabulary branch
+    pub factorized_lm: bool,
 }
 
 /// Python's round(): round half to even.
@@ -88,6 +90,7 @@ impl Config {
             rnnt: b("rnnt", false),
             pred_dim: u("pred_dim", 256),
             joint_dim: u("joint_dim", 256),
+            factorized_lm: b("factorized_lm", false),
         };
         // Unsupported variants (none of them is used by the v2 arm-A models): fail loudly instead of decoding garbage.
         if u("prelude_down_after", 0) != 0 {

@@ -91,6 +91,47 @@ impl Pool {
     }
 }
 
+/// Run `f` with this thread's parallel_for calls inlined (single-threaded GEMMs), for callers that parallelise at a
+/// coarser level with their own threads.
+pub fn inline<R>(f: impl FnOnce() -> R) -> R {
+    let prev = IN_POOL.with(|c| c.replace(true));
+    let r = f();
+    IN_POOL.with(|c| c.set(prev));
+    r
+}
+
+/// Map `f` over `items` on up to `nth` scoped threads (work-sharing; each call runs with inlined GEMMs); results in order.
+/// nth <= 1 runs everything on the calling thread.
+pub fn par_map<T: Sync, R: Send>(items: &[T], nth: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let n = items.len();
+    if nth <= 1 || n <= 1 {
+        return items.iter().map(&f).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<(usize, R)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..nth.min(n))
+            .map(|_| {
+                sc.spawn(|| {
+                    inline(|| {
+                        let mut v = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= n {
+                                break;
+                            }
+                            v.push((i, f(&items[i])));
+                        }
+                        v
+                    })
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    out.sort_by_key(|e| e.0);
+    out.into_iter().map(|e| e.1).collect()
+}
+
 #[inline]
 pub fn active_threads(wanted: usize) -> usize {
     if wanted <= 1 || IN_POOL.with(|c| c.get()) {

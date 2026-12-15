@@ -20,6 +20,36 @@ pub fn exp_fast(x: f32) -> f32 {
     y * f32::from_bits(((kf as i32 + 127) << 23) as u32)
 }
 
+/// tanh(x), Eigen's float rational approximation (clamped to +-7.9, identity below 4e-4); a few ulp, branch-free.
+#[inline(always)]
+pub fn tanh_fast(x: f32) -> f32 {
+    let xc = x.clamp(-7.905_311, 7.905_311);
+    let x2 = xc * xc;
+    let mut p = fma(x2, -2.760_768_5e-16, 2.000_187_9e-13);
+    p = fma(x2, p, -8.604_671_5e-11);
+    p = fma(x2, p, 5.122_297e-8);
+    p = fma(x2, p, 1.485_722_4e-5);
+    p = fma(x2, p, 6.372_619_3e-4);
+    p = fma(x2, p, 4.893_524_6e-3);
+    p *= xc;
+    let mut q = fma(x2, 1.198_258_4e-6, 1.185_347_1e-4);
+    q = fma(x2, q, 2.268_434_6e-3);
+    q = fma(x2, q, 4.893_525_2e-3);
+    let r = p / q;
+    if x.abs() < 4e-4 {
+        x
+    } else {
+        r
+    }
+}
+
+/// out = tanh(a + b)
+pub fn add_tanh(a: &[f32], b: &[f32], out: &mut [f32]) {
+    for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
+        *o = tanh_fast(x + y);
+    }
+}
+
 #[inline(always)]
 pub fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + exp_fast(-x))
@@ -1285,5 +1315,20 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tanh_test {
+    #[test]
+    fn tanh_fast_close() {
+        let mut worst = 0f64;
+        let mut x = -12.0f32;
+        while x < 12.0 {
+            let e = (super::tanh_fast(x) as f64 - (x as f64).tanh()).abs() / (x as f64).tanh().abs().max(1e-30);
+            worst = worst.max(e);
+            x += 1.37e-4;
+        }
+        assert!(worst < 1e-6, "worst rel err {worst}");
     }
 }
