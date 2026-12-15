@@ -13,7 +13,7 @@ The weights are not public yet.
 |---|---|---|---|
 | miskal-en | 5.9 MB | none | yes |
 | miskal-en-lm | 5.9 MB + 2.0 MB | external (`.tlm`) | not yet: the engine decodes without the language model |
-| miskal-tr | ~6 MB | none | in preparation |
+| miskal-tr | 5.9 MB | none | yes |
 | miskal-tr-lm | 7.9 MB | inside the model | not yet |
 
 ## Build
