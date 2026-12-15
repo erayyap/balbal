@@ -18,6 +18,7 @@ only; its weights are CC BY-NC-SA 4.0, non-commercial; balbal-v2e-calliope: lowe
 [![balbal-v2-manas weights on Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-balbal--v2--manas-yellow?style=for-the-badge)](https://huggingface.co/erayyapagci/balbal-v2-manas)
 [![balbal-v2e-zellige weights on Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-balbal--v2e--zellige-yellow?style=for-the-badge)](https://huggingface.co/erayyapagci/balbal-v2e-zellige)
 [![balbal-v2e-calliope weights on Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-balbal--v2e--calliope-yellow?style=for-the-badge)](https://huggingface.co/erayyapagci/balbal-v2e-calliope)
+[![miskal-en weights on Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-miskal--en-yellow?style=for-the-badge)](https://huggingface.co/erayyapagci/miskal-en)
 [![Model page, benchmarks and browser demo](https://img.shields.io/badge/erayy.com-model%20page%20%26%20demo-c9a24a?style=for-the-badge)](https://erayy.com/balbal/)
 
 This repository holds the code; the weights are on Hugging Face. Benchmarks, a browser demo and the Android app are on the [model page](https://erayy.com/balbal/) ([Türkçe](https://erayy.com/tr/balbal/)). The previous model's code is in [`balbal-v1/`](balbal-v1/).
@@ -30,6 +31,7 @@ balbal run speech.wav                         # balbal-v2; the model downloads f
 balbal run --model manas --json speech.mp3    # balbal-v2-manas; text + per-word timestamps and confidences
 balbal run --model zellige speech.wav         # balbal-v2e-zellige: Moroccan Darija (experimental, non-commercial weights)
 balbal run --model calliope speech.wav        # balbal-v2e-calliope: Ancient Greek, classical pronunciation (experimental)
+balbal run --model miskal-en speech.wav        # miskal-en: tiny English model (5.9 MB; miskal-en-lm 7.7 MB), Rust engine, offline
 balbal run -f srt -o subs/ videos/            # subtitles for every audio / video file in a folder
 pip install 'balbal[live]';    balbal live     # live microphone transcription
 pip install 'balbal[server]';  balbal serve    # OpenAI-compatible API + live WebSocket
@@ -67,7 +69,7 @@ training/
 requirements/        cpu.txt (inference without torch), full.txt (export, torch runtime, training)
 pypi/                the pip package (balbal run / live / serve / wyoming; Hugging Face download), its tests and manylinux wheel build
 balbal-v1/           balbal-v1 code, kept for reproducibility
-miskal/              Rust CPU runtime for the miskal tiny models (Turkish, English; 6-8 MB): CLI, C API
+miskal/              Rust CPU runtime for the miskal tiny models (6-8 MB): CLI, C API (the pip package runs miskal-en through it)
 ```
 
 ## Install

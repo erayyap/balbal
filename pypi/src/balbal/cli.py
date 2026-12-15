@@ -4,6 +4,7 @@
   balbal run --model manas a.wav b.mp3       balbal-v2-manas (Turkish + English)
   balbal run --model zellige a.wav           balbal-v2e-zellige (Moroccan Darija; CC BY-NC-SA 4.0, non-commercial; no live streaming)
   balbal run --model calliope a.wav          balbal-v2e-calliope (Ancient Greek, classical pronunciation)
+  balbal run --model miskal-en a.wav         miskal-en (English, 5.9 MB; miskal-en-lm: 7.7 MB with its language model; offline, no timestamps)
   balbal run --json speech.wav               one JSON line per file: text, per-word timestamps, timings
   balbal run --format srt -o subs/ videos/   one subtitle file per audio / video file of a folder (txt, json, srt, vtt)
   balbal run --jobs 4 -o out/ calls/         four processes at once (CPU threads are split between them)
@@ -32,6 +33,12 @@ def hub_kind(model):
     from .hub import resolve
     try: return resolve(model)[0]
     except ValueError: return None
+
+
+def is_miskal(model):
+    from .hub import MISKAL, model_name
+    try: return model_name(model) in MISKAL
+    except ValueError: return False
 
 
 def model_list():
@@ -140,6 +147,12 @@ def main(argv=None):
     if args.command in ('run', 'live', 'serve'):
         if args.domain_lm is not None and not args.domain_lm.is_dir(): p.error(f'no such directory: {args.domain_lm}')
         args.settings = lm_settings(args)
+    if args.command in ('run', 'live', 'download') and is_miskal(args.model):
+        if args.command == 'live': p.error(f'{args.model} is offline only (no live streaming); balbal live needs a balbal model')
+        if args.command == 'run' and not args.json and args.format in ('srt', 'vtt'):
+            p.error(f'{args.model} gives no word timestamps, so no subtitles: use --format txt or json')
+        if args.command == 'run' and (args.domain_lm is not None or args.domain_weight is not None or args.hotwords):
+            p.error(f'{args.model} takes no --domain-lm / --hotwords (KenLM decoder options of the balbal models)')
 
     if args.command == 'wyoming':
         from .wyoming_server import serve as wyoming

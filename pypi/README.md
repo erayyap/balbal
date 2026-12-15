@@ -1,6 +1,7 @@
 # balbal
 
-Open Turkish speech recognition that runs on a CPU, plus an experimental Moroccan Darija model.
+Open speech recognition that runs on a CPU: Turkish models, a tiny English model (miskal-en, 5.9 MB) and experimental models for
+Moroccan Darija and Ancient Greek.
 
 ```bash
 pip install balbal
@@ -23,7 +24,17 @@ decoded Arabic text as is (no casing, no number writing).
 pronunciation, ~1.3 GB download, trained on 100% synthetic speech; balbal Community License 1.1. It writes lowercase polytonic
 Greek without punctuation.
 
-Output: cased, punctuated text with per-word timestamps and confidences; spoken numbers come out as digits. Files, folders,
+**miskal-en** (`--model miskal-en`) is a tiny English model: 5.9 MB, or 7.7 MB as **miskal-en-lm** with its language model, run by
+the miskal Rust engine that ships in the wheel. Mean WER over seven English test sets (AMI, Earnings-22, GigaSpeech, SPGISpeech,
+URGENT-2024, Monsoon, VoxPopuli): 11.34% (miskal-en), 10.67% (miskal-en-lm, 40x real time on one CPU thread). Apache 2.0. It writes
+lowercase words without punctuation, offline only: no per-word timestamps (so no srt / vtt), no `balbal live`, no hotwords.
+
+```bash
+balbal run --model miskal-en speech.wav       # 5.9 MB download
+balbal run --model miskal-en-lm speech.wav    # 7.7 MB, more accurate
+```
+
+Output of the balbal models: cased, punctuated text with per-word timestamps and confidences; spoken numbers come out as digits. Files, folders,
 subtitles, live microphone input and an OpenAI-compatible server are covered below.
 
 ## Command line
@@ -178,7 +189,8 @@ docker run -p 10300:10300 -v balbal-models:/models balbal wyoming
 
 Linux x86-64, macOS (Apple Silicon, macOS 14+) and Windows x86-64, Python 3.11 or 3.12. The wheel carries the native beam-search
 decoder and the custom onnxruntime operators of the fast graph (on x86-64 built for x86-64-v2, AVX2 and AVX-512 CPUs, chosen at run
-time). `runtime='onnx'` (`--runtime onnx`) runs the standard-operator graph instead.
+time). `runtime='onnx'` (`--runtime onnx`) runs the standard-operator graph instead. The miskal engine is built for x86-64-v2 and
+AVX2 CPUs (its kernels pick AVX-512 VNNI / AVX-VNNI / AVX2 at run time); on macOS it runs portable kernels, slower than on x86-64.
 
 On Windows, onnxruntime and the decoder need the Microsoft Visual C++ Redistributable (x64), which most machines already have; if
 `import balbal` fails with a DLL error, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe. MP3, M4A and video files
@@ -190,7 +202,7 @@ with; `revision='main'` takes the latest upload.
 ## Links
 
 - Model page: https://erayy.com/balbal
-- Weights: [erayyapagci/balbal-v2](https://huggingface.co/erayyapagci/balbal-v2), [erayyapagci/balbal-v2-manas](https://huggingface.co/erayyapagci/balbal-v2-manas), [erayyapagci/balbal-v2e-zellige](https://huggingface.co/erayyapagci/balbal-v2e-zellige), [erayyapagci/balbal-v2e-calliope](https://huggingface.co/erayyapagci/balbal-v2e-calliope)
+- Weights: [erayyapagci/balbal-v2](https://huggingface.co/erayyapagci/balbal-v2), [erayyapagci/balbal-v2-manas](https://huggingface.co/erayyapagci/balbal-v2-manas), [erayyapagci/balbal-v2e-zellige](https://huggingface.co/erayyapagci/balbal-v2e-zellige), [erayyapagci/balbal-v2e-calliope](https://huggingface.co/erayyapagci/balbal-v2e-calliope), [erayyapagci/miskal-en](https://huggingface.co/erayyapagci/miskal-en)
 - Code (inference, streaming, training): https://github.com/erayyap/balbal
 
-The code is Apache-2.0. The model weights have their own license (balbal Community License 1.1 for balbal-v2, balbal-v2-manas and balbal-v2e-calliope, CC BY-NC-SA 4.0 for balbal-v2e-zellige; on the model pages).
+The code is Apache-2.0. The model weights have their own license (balbal Community License 1.1 for balbal-v2, balbal-v2-manas and balbal-v2e-calliope, CC BY-NC-SA 4.0 for balbal-v2e-zellige, Apache 2.0 for miskal-en; on the model pages).

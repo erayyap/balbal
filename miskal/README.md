@@ -8,7 +8,8 @@ The name comes from the *miskal*, an old unit for weighing gold and pearls: smal
 
 ## Models
 
-The weights are not public yet.
+miskal-en (and miskal-en-lm) is on Hugging Face: [erayyapagci/miskal-en](https://huggingface.co/erayyapagci/miskal-en), Apache 2.0.
+The pip package runs it through this engine's C API: `pip install balbal`, then `balbal run --model miskal-en a.wav`.
 
 | Model | Size | Language model | Command |
 |---|---|---|---|
@@ -76,8 +77,7 @@ averaged over the passes, + external LM + insertion bonus).
 `--kernel f32` gives the same tokens as the PyTorch decoder (FLEURS-TR 743 / 743 clips, VoxPopuli 628 / 628); the default
 int8 kernels are within 0.01 WER. Speed (int8, AVX-512 VNNI desktop CPU): 62x real time on one thread and 126x on three
 for miskal-tr-lm (`--threads N` runs the three passes in parallel, so more than 3 threads do not help); miskal-en-lm 40x /
-63x on 38 s clips. RAM: 15 MB after load, 30 MB peak on FLEURS-TR (one thread). The presets are CLI-only for now; the C API
-decodes greedy or beam without them.
+63x on 38 s clips. RAM: 15 MB after load, 30 MB peak on FLEURS-TR (one thread). The C API runs the presets through `lct_load_json`.
 
 ## C API
 
@@ -90,6 +90,11 @@ puts(text); lct_free_string(text); lct_free(h);
 ```
 
 One handle can serve several threads at once (the model is read-only). Example: `examples/c/transcribe.c`.
+
+`lct_load_json(model, spm, options)` takes the CLI's decoding as a JSON object, e.g.
+`{"preset": "en", "lm": "miskal-en-lm.tlm", "threads": 3}` or `{"preset": "tr", "blank_bias": -0.5, "ctc_weight": 0.5}` (miskal-en's
+reported decoding); keys: `lm`, `preset`, `beam`, `blank_bias`, `ctc_weight`, `lm_weight`, `ins_bonus`, `loops`, `offsets`, `rms_db`,
+`threads`, `kernel`, `tight`. On an error it returns NULL and `lct_last_error()` says why; `lct_version()` gives the engine version.
 
 ## Design
 

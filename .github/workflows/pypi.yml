@@ -2,10 +2,10 @@ name: pypi package
 
 on:
   push:
-    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', '.github/workflows/pypi.yml',
+    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '.github/workflows/pypi.yml',
             '.github/scripts/**']
   pull_request:
-    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', '.github/workflows/pypi.yml',
+    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '.github/workflows/pypi.yml',
             '.github/scripts/**']
   workflow_dispatch:
 
@@ -92,14 +92,14 @@ jobs:
       - name: FLEURS Turkish test clips
         if: matrix.python == '3.12'
         run: python ../.github/scripts/fleurs_clips.py ../clips 16
-      - name: Model tests (balbal-v2, real speech)
+      - name: Model tests (balbal-v2, miskal-en, real speech)
         if: matrix.python == '3.12'
         env:
           BALBAL_TEST_MODELS: '1'
           BALBAL_TEST_AUDIO: ../clips
           BALBAL_CACHE: ~/.cache/balbal-models
           BALBAL_THREADS: '2'
-        run: python -m pytest -q tests/test_model.py
+        run: python -m pytest -q tests/test_model.py tests/test_miskal.py
       - name: Transcripts for the cross-platform comparison (balbal-v2, balbal-v2-manas)
         if: matrix.python == '3.12'
         env:

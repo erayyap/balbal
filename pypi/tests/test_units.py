@@ -346,6 +346,7 @@ def test_registry_models_have_packaged_decoder_settings():
     import balbal
     from balbal import hub
     for name in hub.MODELS:   # engine reads configs/<registry name>/decoder.json (the folder must follow a model rename)
+        if name in hub.MISKAL: continue   # the miskal engine has no KenLM decoder
         assert (Path(balbal.__file__).parent / 'configs' / name / 'decoder.json').is_file(), name
 
 

@@ -127,7 +127,8 @@ class Model:
 
     model      'balbal-v2' (default, 45M, Turkish), 'balbal-v2-manas' (313M, Turkish + English) or 'balbal-v2e-zellige' (Moroccan
                Darija, CC BY-NC-SA 4.0 non-commercial; offline only) or 'balbal-v2e-calliope' (Ancient Greek, classical
-               pronunciation); short: 'v2', 'manas', 'zellige', 'calliope'. Also a
+               pronunciation); short: 'v2', 'manas', 'zellige', 'calliope'. 'miskal-en' and 'miskal-en-lm' (tiny English models,
+               5.9 / 7.7 MB; offline only, no word timestamps) give a balbal.miskal.MiskalModel. Also a
                local model folder or the Hugging Face repo id ('owner/name') of a model trained on a balbal architecture
     runtime    'fast' (default) or 'onnx' (standard operators only)
     threads    CPU threads (default: BALBAL_THREADS, else min(8, CPU count))
@@ -138,6 +139,12 @@ class Model:
                (a relative domain_lm there is relative to the folder)
     Attributes: model (display name), family (architecture), languages (primary first), source (what to load it again from).
     """
+
+    def __new__(cls, model='balbal-v2', *args, **kwargs):
+        if cls is Model and _is_miskal(model):   # the miskal models run on their own engine (balbal.miskal), same API
+            from .miskal import MiskalModel
+            return super().__new__(MiskalModel)
+        return super().__new__(cls)
 
     def __init__(self, model='balbal-v2', runtime='fast', threads=None, model_dir=None, revision=None, cache_dir=None, settings=None):
         if runtime not in RUNTIMES: raise ValueError(f'runtime must be one of {RUNTIMES}')
@@ -308,6 +315,13 @@ def silence_cut(blank_log_probs, confident=0.99):
         runs = edges.reshape(-1, 2); a, b = runs[np.argmax(runs[:, 1] - runs[:, 0])]
         return max(1, int((a + b) // 2))
     return max(1, int(np.argmax(blank_log_probs)))
+
+
+def _is_miskal(model):
+    try:
+        return hub.model_name(model) in hub.MISKAL
+    except (ValueError, TypeError):
+        return False
 
 
 _loaded = {}

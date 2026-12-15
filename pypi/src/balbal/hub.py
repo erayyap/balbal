@@ -10,6 +10,8 @@ A model is one of:
                     the latest upload. balbal-v2e-zellige (Moroccan Darija) is released under CC BY-NC-SA 4.0 (non-commercial);
                     the others under the balbal Community License 1.1. Its model.json says so ("license"), and the first download
                     / load prints a notice (license_notice)
+  a miskal model    miskal-en / miskal-en-lm: tiny English models (5.9 / 7.7 MB) on the miskal Rust engine (balbal.miskal);
+                    erayyapagci/miskal-en, revision pinned like the others, Apache 2.0
   a local folder    model.json, onnx/, lm/ (and optionally decoder.json), used as it is
   a Hugging Face repo id   'owner/name' of a model trained on a balbal architecture, same layout as a local folder (revision default main)
 """
@@ -18,22 +20,34 @@ import os
 import sys
 from pathlib import Path
 
-MODELS = ('balbal-v2', 'balbal-v2-manas', 'balbal-v2e-zellige', 'balbal-v2e-calliope')
+MODELS = ('balbal-v2', 'balbal-v2-manas', 'balbal-v2e-zellige', 'balbal-v2e-calliope', 'miskal-en', 'miskal-en-lm')
 ALIASES = {'v2': 'balbal-v2', 'balbal': 'balbal-v2', 'manas': 'balbal-v2-manas', 'v2-manas': 'balbal-v2-manas',
            'zellige': 'balbal-v2e-zellige', 'v2e': 'balbal-v2e-zellige', 'v2e-zellige': 'balbal-v2e-zellige',
            # the model's first name (pip 0.6.0, renamed 2026-11-08; "e" = experimental) keeps working
            'balbal-v2.1-zellige': 'balbal-v2e-zellige', 'v2.1': 'balbal-v2e-zellige', 'v2.1-zellige': 'balbal-v2e-zellige',
            'calliope': 'balbal-v2e-calliope', 'v2e-calliope': 'balbal-v2e-calliope'}
+# miskal: tiny models on the miskal Rust engine (balbal.miskal). Files of each model in its repo, its languages and the decoder options
+# behind its reported scores (lct_load_json options; settings= / --preset in the CLI of miskal/).
+MISKAL_REPOS = {'en': 'erayyapagci/miskal-en'}
+MISKAL_REVISIONS = {'en': 'cf70215dc6b54a96934e7ea8b583b27c8947101a'}
+MISKAL = {
+    'miskal-en': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm=None, languages=['en'], size='5.9 MB',
+                      options=dict(preset='tr', blank_bias=-0.5, ctc_weight=0.5)),
+    'miskal-en-lm': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm='miskal-en-lm.tlm', languages=['en'],
+                         size='7.7 MB', options=dict(preset='en')),
+}
 REPOS = {'balbal-v2': 'erayyapagci/balbal-v2', 'balbal-v2-manas': 'erayyapagci/balbal-v2-manas',
-         'balbal-v2e-zellige': 'erayyapagci/balbal-v2e-zellige', 'balbal-v2e-calliope': 'erayyapagci/balbal-v2e-calliope'}
+         'balbal-v2e-zellige': 'erayyapagci/balbal-v2e-zellige', 'balbal-v2e-calliope': 'erayyapagci/balbal-v2e-calliope',
+         **{m: MISKAL_REPOS[spec['repo']] for m, spec in MISKAL.items()}}
 OLD_REPOS = {'erayyapagci/balbal-v2.1-zellige': 'balbal-v2e-zellige'}   # renamed repo (Hugging Face redirects it)
 REVISIONS = {'balbal-v2': '2729f924ea12e2cc236eb7350d11c0c83ee3fa6a', 'balbal-v2-manas': 'c651a680a9147b0a7eb3fd7f5f4f914f3f4ddc25',
              'balbal-v2e-zellige': '9bc90a6e2f9165cd1309c2de19329c1b073a65b1', 'balbal-v2e-calliope': '2fe67f961261b935215ad1d046c34e5424948f3b'}
-# Licence of each model's weights (shown by `balbal --help` and in the first-use notice); the models not listed use the balbal Community License 1.1.
+# Licence of each model's weights (shown by `balbal --help` and in the first-use notice).
 LICENSES = {'balbal-v2': 'balbal Community License 1.1', 'balbal-v2-manas': 'balbal Community License 1.1',
-            'balbal-v2e-zellige': 'CC BY-NC-SA 4.0 (non-commercial)', 'balbal-v2e-calliope': 'balbal Community License 1.1'}
+            'balbal-v2e-zellige': 'CC BY-NC-SA 4.0 (non-commercial)', 'balbal-v2e-calliope': 'balbal Community License 1.1',
+            **{m: 'Apache 2.0' for m in MISKAL}}
 LANGUAGE_NAMES = {'balbal-v2': 'Turkish', 'balbal-v2-manas': 'Turkish, English', 'balbal-v2e-zellige': 'Moroccan Darija',
-                  'balbal-v2e-calliope': 'Ancient Greek'}
+                  'balbal-v2e-calliope': 'Ancient Greek', 'miskal-en': 'English, 5.9 MB', 'miskal-en-lm': 'English, 7.7 MB'}
 COMMON = ['model.json', 'lm/model.binary', 'lm/tokenizer.model']
 EXTRA = ['decoder.json']   # fetched for other repos when present: their own decoder settings
 GRAPHS = {'fast': ['onnx/model.onnx', 'onnx/model.onnx.data'], 'onnx': ['onnx/model-plain.onnx', 'onnx/model-plain.onnx.data']}
@@ -41,6 +55,12 @@ GRAPHS = {'fast': ['onnx/model.onnx', 'onnx/model.onnx.data'], 'onnx': ['onnx/mo
 ONNX_ONLY = {'balbal-v2e-zellige': ['onnx/model.onnx'], 'balbal-v2e-calliope': ['onnx/model.onnx', 'onnx/model.onnx.data']}   # calliope: weights in .data
 SIZES = {'balbal-v2': {'fast': '590 MB', 'onnx': '680 MB'}, 'balbal-v2-manas': {'fast': '1.1 GB', 'onnx': '1.6 GB'},
          'balbal-v2e-zellige': {'fast': '1.4 GB', 'onnx': '1.4 GB'}, 'balbal-v2e-calliope': {'fast': '1.3 GB', 'onnx': '1.3 GB'}}
+
+
+def miskal_files(name):
+    """The files a miskal model needs from its repo (model, tokenizer, external LM)."""
+    spec = MISKAL[name]
+    return [f for f in (spec['model'], spec['tokenizer'], spec['lm']) if f]
 
 
 def graph_files(name, runtime):
@@ -118,6 +138,7 @@ def download(model='balbal-v2', runtime='fast', revision=None, cache_dir=None, q
     kind, name = resolve(model)
     if kind == 'local': return name
     if kind == 'repo': return download_repo(name, runtime, revision, cache_dir, quiet)
+    if name in MISKAL: return download_miskal(name, revision, cache_dir, quiet)
     revision = revision or REVISIONS[name]
     files = COMMON + graph_files(name, runtime)
     local = cache_root(cache_dir) / name / revision
@@ -131,6 +152,22 @@ def download(model='balbal-v2', runtime='fast', revision=None, cache_dir=None, q
     path = Path(snapshot_download(repo_id=REPOS[name], revision=revision, allow_patterns=files, local_dir=local))
     count_download(REPOS[name])
     license_notice(path, name, remember=True)
+    return path
+
+
+def download_miskal(name, revision=None, cache_dir=None, quiet=False) -> Path:
+    """Local directory with a miskal model's files (miskal_files), downloaded once like the other registry models."""
+    from huggingface_hub import snapshot_download
+    repo = MISKAL_REPOS[MISKAL[name]['repo']]
+    revision = revision or MISKAL_REVISIONS[MISKAL[name]['repo']]
+    files = miskal_files(name)
+    local = cache_root(cache_dir) / name / revision
+    pinned = len(revision) == 40 and all(c in '0123456789abcdef' for c in revision)
+    if pinned and all((local / f).is_file() for f in files): return local
+    if not quiet and not all((local / f).is_file() for f in files):
+        print(f'balbal: downloading {name} ({MISKAL[name]["size"]}, once) from huggingface.co/{repo} to {local}', file=sys.stderr, flush=True)
+    path = Path(snapshot_download(repo_id=repo, revision=revision, allow_patterns=files, local_dir=local))
+    count_download(repo)
     return path
 
 
