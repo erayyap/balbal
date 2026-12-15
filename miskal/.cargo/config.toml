@@ -1,0 +1,4 @@
+# Default x86-64 build targets x86-64-v3 (AVX2 + FMA, Haswell / Zen 1 and newer); AVX-512 VNNI kernels are picked at runtime.
+# For CPUs without AVX2 build with: RUSTFLAGS="-C target-cpu=x86-64" cargo build --release
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

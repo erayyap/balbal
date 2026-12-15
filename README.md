@@ -67,6 +67,7 @@ training/
 requirements/        cpu.txt (inference without torch), full.txt (export, torch runtime, training)
 pypi/                the pip package (balbal run / live / serve / wyoming; Hugging Face download), its tests and manylinux wheel build
 balbal-v1/           balbal-v1 code, kept for reproducibility
+miskal/              Rust CPU runtime for the miskal tiny models (Turkish, English; 6-8 MB): CLI, C API
 ```
 
 ## Install
