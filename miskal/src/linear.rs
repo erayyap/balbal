@@ -23,11 +23,12 @@ pub struct Linear {
 
 #[inline(always)]
 pub fn fma(a: f32, b: f32, c: f32) -> f32 {
-    #[cfg(target_feature = "fma")]
+    // "fma" is an x86 feature name; every aarch64 core has the fused multiply-add
+    #[cfg(any(target_feature = "fma", target_arch = "aarch64"))]
     {
         a.mul_add(b, c)
     }
-    #[cfg(not(target_feature = "fma"))]
+    #[cfg(not(any(target_feature = "fma", target_arch = "aarch64")))]
     {
         a * b + c
     }

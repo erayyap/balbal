@@ -26,7 +26,7 @@ pub fn attend_head(
             match isa() {
                 Isa::Avx512Vnni if dk % 64 == 0 => unsafe { return x86::head512(q, kt, tp, v, t, dk, sc, out, ostride, gate) },
                 Isa::Avx512Vnni | Isa::Avx2 | Isa::AvxVnni => unsafe { return x86::head256(q, kt, tp, v, t, dk, sc, out, ostride, gate) },
-                Isa::Scalar => {}
+                _ => {}
             }
         }
     }

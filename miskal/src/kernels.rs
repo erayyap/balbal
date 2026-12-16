@@ -4,6 +4,8 @@
 //! activations are quantized per token to int8 (absmax / 127, round half to even). Integer dot products use the
 //! unsigned x signed byte instructions (AVX2 vpmaddubsw, AVX-VNNI / AVX-512 VNNI vpdpbusd); the offset is removed exactly with
 //! the per-group activation sums: sum (q + off) x = sum q x + off * sum x.
+//! On aarch64 (kernels_neon.rs) the codes are unpacked back to signed int8 and multiplied with SDOT (or SMULL), so there is no
+//! offset to remove.
 //!
 //! Layout ("output rows in lanes"): rows in blocks of NB (16 for AVX-512, 8 for AVX2), K in quads of 4. One unpacked vector
 //! = NB rows x 4 consecutive k (byte 4 l + i = row l, k = 4 kq + i), so vpdpbusd against a broadcast 4-byte activation quad
@@ -19,7 +21,15 @@ pub enum Isa {
     Avx2,
     AvxVnni,
     Avx512Vnni,
+    /// aarch64 without dot product (ARMv8.0: Cortex-A53 / A72)
+    Neon,
+    /// aarch64 with SDOT (ARMv8.2: Apple M1 and newer, Neoverse, Cortex-A55 / A75 and newer)
+    NeonDot,
 }
+
+#[cfg(target_arch = "aarch64")]
+#[path = "kernels_neon.rs"]
+mod arm;
 
 static ISA: OnceLock<Isa> = OnceLock::new();
 static THREADS: AtomicUsize = AtomicUsize::new(1);
@@ -199,6 +209,15 @@ pub fn isa() -> Isa {
                 _ if avnni && (want.is_empty() || want == "avxvnni") => Isa::AvxVnni,
                 _ if a2 => Isa::Avx2,
                 _ => Isa::Scalar,
+            };
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            return match want.as_str() {
+                "scalar" => Isa::Scalar,
+                "neon" => Isa::Neon,
+                _ if std::arch::is_aarch64_feature_detected!("dotprod") => Isa::NeonDot,
+                _ => Isa::Neon,
             };
         }
         #[allow(unreachable_code)]
@@ -473,7 +492,16 @@ impl Packed {
                 Isa::Avx512Vnni => return x86::gemm_avx512(self, a, t, rb0, rb1, bias, y),
                 Isa::AvxVnni => return x86::gemm_avxvnni(self, a, t, rb0, rb1, bias, y),
                 Isa::Avx2 => return x86::gemm_avx2(self, a, t, rb0, rb1, bias, y),
-                Isa::Scalar => {}
+                _ => {}
+            }
+        }
+        // one activation scale per token only; the per-group kernel of --act-group stays scalar here
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            match self.isa {
+                Isa::NeonDot if a.ag == 0 => return arm::gemm_dotprod(self, a, t, rb0, rb1, bias, y),
+                Isa::Neon if a.ag == 0 => return arm::gemm_neon(self, a, t, rb0, rb1, bias, y),
+                _ => {}
             }
         }
         self.gemm_scalar(a, t, rb0, rb1, bias, y)
@@ -502,7 +530,7 @@ impl Packed {
                 match self.isa {
                     Isa::Avx512Vnni => return x86::gemmf_avx512(self, &xp, t, r0, r1, bias, yp.0),
                     Isa::AvxVnni | Isa::Avx2 => return x86::gemmf_avx2(self, &xp, t, r0, r1, bias, yp.0),
-                    Isa::Scalar => {}
+                    _ => {}
                 }
             }
             self.gemmf_scalar(&xp, t, r0, r1, bias, yp.0)
@@ -640,6 +668,13 @@ impl QAct {
             self.tsum[ti] = sum;
             return;
         }
+        #[cfg(target_arch = "aarch64")]
+        if isa() != Isa::Scalar {
+            let (sc, sum) = unsafe { arm::quantize(xr, Some(amax), q, gs) };
+            self.sx[ti] = sc;
+            self.tsum[ti] = sum;
+            return;
+        }
         let (sc, sum) = quantize_chunk(xr, q, gs);
         self.sx[ti] = sc;
         self.tsum[ti] = sum;
@@ -711,6 +746,10 @@ fn quantize_chunk(xr: &[f32], q: &mut [i8], gsum: &mut [i32]) -> (f32, i32) {
         if xr.len() % 32 == 0 && i != Isa::Scalar {
             return unsafe { x86::quantize_row(xr, q, gsum) };
         }
+    }
+    #[cfg(target_arch = "aarch64")]
+    if isa() != Isa::Scalar {
+        return unsafe { arm::quantize(xr, None, q, gsum) };
     }
     let mut amax = 0f32;
     for &v in xr {
@@ -1704,7 +1743,7 @@ mod tests {
     }
 
     /// packed int8 GEMM (per token and per activation group) == exact f64 reference on the same int8 activations.
-    /// Run under each ISA: LCT_ISA=avx512|avxvnni|avx2|scalar cargo test --release
+    /// Run under each ISA: LCT_ISA=avx512|avxvnni|avx2|neon|scalar cargo test --release
     #[test]
     fn gemm_matches_reference() {
         let mut seed = 11u64;
@@ -1714,13 +1753,13 @@ mod tests {
         };
         use crate::lct2::Fmt;
         for &(fmt, grouped) in &[(Fmt::Ternary, false), (Fmt::Int3, false), (Fmt::Int4, true), (Fmt::Int4, false)] {
-            for &(n, k) in &[(40usize, 512usize), (24, 1280)] {
+            // n = 29: the last row block is partly padding; t = 1, 7, 8, 23: every token tile size
+            for &(n, k, t) in &[(40usize, 512usize, 7usize), (24, 1280, 8), (29, 320, 1), (29, 320, 23)] {
                 let qm = fmt.qmax();
                 let codes: Vec<i8> = (0..n * k).map(|_| ((rnd() * (2 * qm + 1) as f32) as i32 - qm).clamp(-qm, qm) as i8).collect();
                 let gs = if grouped { 64 } else { k };
                 let scales: Vec<f32> = (0..n * (k / gs)).map(|_| 0.01 + rnd() * 0.05).collect();
                 let p = Packed::new(&codes, &scales, gs, fmt, n, k).unwrap();
-                let t = 7;
                 // activations with a few large channels (the case per-group scales are for)
                 let x: Vec<f32> = (0..t * k).map(|i| (rnd() - 0.5) * if i % 97 == 5 { 40.0 } else { 1.0 }).collect();
                 let bias: Vec<f32> = (0..n).map(|_| rnd() - 0.5).collect();
