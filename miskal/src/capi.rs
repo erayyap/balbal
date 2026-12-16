@@ -20,7 +20,7 @@ pub extern "C" fn lct_last_error() -> *const c_char {
     LAST_ERROR.with(|e| e.borrow().as_ptr())
 }
 
-/// The engine version ("0.2.0"), a static string.
+/// The engine version (the crate version, e.g. "0.2.1"), a static string.
 #[no_mangle]
 pub extern "C" fn lct_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char

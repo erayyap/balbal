@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "miskal"
-version = "0.1.0"
+version = "0.1.1"
 description = "Tiny English speech recognition on CPU: a 5.9 MB model and a Rust engine; pip install, then miskal run speech.wav."
 readme = "README.md"
 license = "Apache-2.0"

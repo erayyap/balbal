@@ -36,7 +36,8 @@ cargo test --release           # codec, fp16, streaming-mel, tight-packing and a
 
 `./build_release.sh` runs the tests and writes stripped binaries to `dist/` (`lct-x86_64-v3`, and `lct-x86_64` for CPUs
 without AVX2). The binary needs glibc 2.34 or newer (Ubuntu 22.04+). The SIMD kernels are picked at run time:
-AVX-512 VNNI, AVX-VNNI, AVX2 or scalar. `LCT_ISA=avx512|avxvnni|avx2|scalar` overrides the choice.
+AVX-512 VNNI, AVX-VNNI, AVX2 or scalar on x86-64; SMMLA (i8mm), SDOT (dot product) or plain NEON on 64-bit ARM.
+`LCT_ISA=avx512|avxvnni|avx2|dotprod|neon|scalar` overrides the choice.
 
 ## Use
 
@@ -115,6 +116,7 @@ reported decoding); keys: `lm`, `preset`, `beam`, `blank_bias`, `ctc_weight`, `l
 - Decoder: stateless RNN-T (greedy, or modified beam), CTC greedy fallback; SentencePiece detokenizer read straight from the protobuf.
 - Int8 GEMM: rows in SIMD lanes, activations broadcast 4 bytes at a time, `vpdpbusd` (AVX-512 VNNI / AVX-VNNI) or
   `vpmaddubsw` (AVX2). Weight codes are stored unsigned and the offset is removed exactly with per-group activation sums.
+  On 64-bit ARM a row block is unpacked to signed int8 once per call and read with `smmla`, `sdot` or `smull`.
 - Attention: f32, tiled, softmax and head gate fused, no T x T matrix.
 - Language model (`.tlm`, or inside a factorized-transducer `.lct2`): ternary Transformer (GQA, RoPE, SubLN, relu² FFN,
   tied int4 embedding) on the same packed kernels. LM decoding keeps one prefix trie for all passes and both LMs, advances
@@ -123,7 +125,7 @@ reported decoding); keys: `lm`, `preset`, `beam`, `blank_bias`, `ctc_weight`, `l
 
 ## Files
 
-`src/lct2.rs` loader, `src/config.rs`, `src/mel.rs`, `src/model.rs` (encoder + RNN-T), `src/kernels.rs` (packed GEMM),
+`src/lct2.rs` loader, `src/config.rs`, `src/mel.rs`, `src/model.rs` (encoder + RNN-T), `src/kernels.rs` (packed GEMM), `src/kernels_neon.rs` (its ARM kernels),
 `src/tlm.rs` (ternary LM), `src/lmdec.rs` (LM decoding), `src/attn.rs`, `src/ops.rs`, `src/linear.rs`, `src/pool.rs`
 (thread pool), `src/spm.rs`, `src/wav.rs`, `src/prof.rs`,
 `src/capi.rs` (C API), `src/main.rs` (CLI).

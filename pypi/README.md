@@ -190,7 +190,8 @@ docker run -p 10300:10300 -v balbal-models:/models balbal wyoming
 Linux x86-64, macOS (Apple Silicon, macOS 14+) and Windows x86-64, Python 3.11 or 3.12. The wheel carries the native beam-search
 decoder and the custom onnxruntime operators of the fast graph (on x86-64 built for x86-64-v2, AVX2 and AVX-512 CPUs, chosen at run
 time). `runtime='onnx'` (`--runtime onnx`) runs the standard-operator graph instead. The miskal engine is built for x86-64-v2 and
-AVX2 CPUs (its kernels pick AVX-512 VNNI / AVX-VNNI / AVX2 at run time); on macOS it runs portable kernels, slower than on x86-64.
+AVX2 CPUs (its kernels pick AVX-512 VNNI / AVX-VNNI / AVX2 at run time); on Apple Silicon it uses NEON kernels (dot product, and
+i8mm from the M2 on).
 
 On Windows, onnxruntime and the decoder need the Microsoft Visual C++ Redistributable (x64), which most machines already have; if
 `import balbal` fails with a DLL error, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe. MP3, M4A and video files
