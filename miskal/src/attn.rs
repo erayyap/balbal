@@ -30,6 +30,12 @@ pub fn attend_head(
             }
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if dk % 16 == 0 && isa() != Isa::Scalar {
+            unsafe { return arm::head(q, kt, tp, v, t, dk, sc, out, ostride, gate) }
+        }
+    }
     generic(q, kt, tp, v, t, dk, sc, out, ostride, gate)
 }
 
@@ -95,6 +101,80 @@ fn generic(
             }
         }
         r0 += nr;
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod arm {
+    use super::softmax_rows;
+    use std::arch::aarch64::*;
+
+    /// The AVX2 head on NEON registers: 4 query rows x 16 keys, then 4 rows x 16 value columns, every sum in the order of the
+    /// scalar loops.
+    #[target_feature(enable = "neon")]
+    pub unsafe fn head(
+        q: &[f32],
+        kt: &[f32],
+        tp: usize,
+        v: &[f32],
+        t: usize,
+        dk: usize,
+        sc: &mut [f32],
+        out: &mut [f32],
+        ostride: usize,
+        gate: Option<(&[f32], usize)>,
+    ) {
+        assert!(dk % 16 == 0 && tp % 16 == 0 && t <= tp && q.len() >= t * dk && v.len() >= t * dk);
+        assert!(kt.len() >= dk * tp && sc.len() >= 4 * tp && (t == 0 || out.len() >= (t - 1) * ostride + dk));
+        let zero = [[vdupq_n_f32(0.0); 4]; 4];
+        let mut r0 = 0;
+        while r0 < t {
+            let nr = (t - r0).min(4);
+            let qr: [*const f32; 4] = core::array::from_fn(|r| q.as_ptr().add((r0 + r.min(nr - 1)) * dk));
+            let mut u0 = 0;
+            while u0 < t {
+                let mut acc = zero;
+                for j in 0..dk {
+                    let kp = kt.as_ptr().add(j * tp + u0);
+                    let k = [vld1q_f32(kp), vld1q_f32(kp.add(4)), vld1q_f32(kp.add(8)), vld1q_f32(kp.add(12))];
+                    for r in 0..4 {
+                        let qv = *qr[r].add(j);
+                        for c in 0..4 {
+                            acc[r][c] = vfmaq_n_f32(acc[r][c], k[c], qv);
+                        }
+                    }
+                }
+                for r in 0..nr {
+                    for c in 0..4 {
+                        vst1q_f32(sc.as_mut_ptr().add(r * tp + u0 + 4 * c), acc[r][c]);
+                    }
+                }
+                u0 += 16;
+            }
+            softmax_rows(sc, tp, t, nr);
+            let pr: [*const f32; 4] = core::array::from_fn(|r| sc.as_ptr().add(r.min(nr - 1) * tp));
+            for c0 in (0..dk).step_by(16) {
+                let mut acc = zero;
+                for u in 0..t {
+                    let vp = v.as_ptr().add(u * dk + c0);
+                    let vv = [vld1q_f32(vp), vld1q_f32(vp.add(4)), vld1q_f32(vp.add(8)), vld1q_f32(vp.add(12))];
+                    for r in 0..4 {
+                        let p = *pr[r].add(u);
+                        for c in 0..4 {
+                            acc[r][c] = vfmaq_n_f32(acc[r][c], vv[c], p);
+                        }
+                    }
+                }
+                for r in 0..nr {
+                    let op = out.as_mut_ptr().add((r0 + r) * ostride + c0);
+                    let gv = gate.map(|(g, gs)| g[(r0 + r) * gs]);
+                    for c in 0..4 {
+                        vst1q_f32(op.add(4 * c), gv.map_or(acc[r][c], |gv| vmulq_n_f32(acc[r][c], gv)));
+                    }
+                }
+            }
+            r0 += nr;
+        }
     }
 }
 

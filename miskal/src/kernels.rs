@@ -25,6 +25,8 @@ pub enum Isa {
     Neon,
     /// aarch64 with SDOT (ARMv8.2: Apple M1 and newer, Neoverse, Cortex-A55 / A75 and newer)
     NeonDot,
+    /// aarch64 with SMMLA (Apple M2 and newer, Neoverse V1 / N2: Graviton 3 and newer)
+    NeonI8mm,
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -213,10 +215,13 @@ pub fn isa() -> Isa {
         }
         #[cfg(target_arch = "aarch64")]
         {
+            let dot = std::arch::is_aarch64_feature_detected!("dotprod");
             return match want.as_str() {
                 "scalar" => Isa::Scalar,
                 "neon" => Isa::Neon,
-                _ if std::arch::is_aarch64_feature_detected!("dotprod") => Isa::NeonDot,
+                "dotprod" if dot => Isa::NeonDot,
+                _ if dot && std::arch::is_aarch64_feature_detected!("i8mm") => Isa::NeonI8mm,
+                _ if dot => Isa::NeonDot,
                 _ => Isa::Neon,
             };
         }
@@ -499,6 +504,7 @@ impl Packed {
         #[cfg(target_arch = "aarch64")]
         unsafe {
             match self.isa {
+                Isa::NeonI8mm if a.ag == 0 => return arm::gemm_i8mm(self, a, t, rb0, rb1, bias, y),
                 Isa::NeonDot if a.ag == 0 => return arm::gemm_dotprod(self, a, t, rb0, rb1, bias, y),
                 Isa::Neon if a.ag == 0 => return arm::gemm_neon(self, a, t, rb0, rb1, bias, y),
                 _ => {}
@@ -1743,7 +1749,7 @@ mod tests {
     }
 
     /// packed int8 GEMM (per token and per activation group) == exact f64 reference on the same int8 activations.
-    /// Run under each ISA: LCT_ISA=avx512|avxvnni|avx2|neon|scalar cargo test --release
+    /// Run under each ISA: LCT_ISA=avx512|avxvnni|avx2|dotprod|neon|scalar cargo test --release
     #[test]
     fn gemm_matches_reference() {
         let mut seed = 11u64;
