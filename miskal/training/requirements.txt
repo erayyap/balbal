@@ -1,0 +1,7 @@
+torch==2.7.1
+torchaudio==2.7.1
+numpy
+sentencepiece
+soundfile
+constriction
+zstandard
