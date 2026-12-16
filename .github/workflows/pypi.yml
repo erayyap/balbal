@@ -2,10 +2,10 @@ name: pypi package
 
 on:
   push:
-    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '.github/workflows/pypi.yml',
+    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '!miskal/python/**', '.github/workflows/pypi.yml',
             '.github/scripts/**']
   pull_request:
-    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '.github/workflows/pypi.yml',
+    paths: ['pypi/**', 'inference/kernels/**', 'inference/native/**', 'inference/build_native.py', 'miskal/**', '!miskal/python/**', '.github/workflows/pypi.yml',
             '.github/scripts/**']
   workflow_dispatch:
 

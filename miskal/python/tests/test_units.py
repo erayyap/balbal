@@ -1,0 +1,56 @@
+"""No model needed: audio reading, piece cutting, the registry and the engine library of the installed wheel."""
+import struct
+
+import numpy as np
+import pytest
+
+import miskal
+from miskal import hub
+from miskal.audio import as_mono, parse_wav
+from miskal.model import engine_version, loud, pieces
+
+
+def wav(data, code, channels, rate, bits):
+    fmt = struct.pack('<HHIIHH', code, channels, rate, rate * channels * bits // 8, channels * bits // 8, bits)
+    body = b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data
+    return b'RIFF' + struct.pack('<I', len(body) + 4) + b'WAVE' + body
+
+
+def test_wav_encodings():
+    values = np.array([0, .5, -.5, -1], np.float32)
+    encoded = {(1, 16): (values * 32768).astype('<i2').tobytes(), (1, 32): (values.astype(np.float64) * 2**31).astype('<i4').tobytes(),
+               (1, 24): b''.join(int(v * 2**23).to_bytes(3, 'little', signed=True) for v in values),
+               (1, 8): (values * 128 + 128).astype(np.uint8).tobytes(), (3, 32): values.astype('<f4').tobytes(),
+               (3, 64): values.astype('<f8').tobytes()}
+    for (code, bits), data in encoded.items():
+        x, rate = parse_wav(wav(data, code, 1, 8000, bits))
+        assert rate == 8000 and x.dtype == np.float32 and np.allclose(x, values, atol=1e-2), (code, bits)
+    stereo, _ = parse_wav(wav(np.array([16384, 0, -16384, 0], '<i2').tobytes(), 1, 2, 16000, 16))
+    assert np.allclose(stereo, [.25, -.25])
+    assert parse_wav(wav(b'\0\0', 7, 1, 8000, 8)) is None and parse_wav(b'ID3 not a wav') is None
+
+
+def test_arrays():
+    assert np.allclose(as_mono(np.array([16384, -32768], np.int16)), [.5, -1])
+    assert np.allclose(as_mono(np.array([[1., 0.], [0., -1.]])), [.5, -.5])
+    with pytest.raises(ValueError): as_mono(np.zeros((2, 2, 2)))
+
+
+def test_pieces_and_silence():
+    assert pieces(np.zeros(16000 * 40, np.float32), 16000) == [(0, 16000 * 40)]
+    wave = (0.1 * np.random.default_rng(0).standard_normal(8000 * 100)).astype(np.float32)
+    wave[8000 * 33:8000 * 33 + 800] = 0
+    cut = pieces(wave, 8000)
+    assert cut[0] == (0, 8000 * 33 + 400) and cut[-1][1] == len(wave)
+    assert all(b == c for (_, b), (c, _) in zip(cut, cut[1:])) and all(25 * 8000 <= b - a <= 40 * 8000 for a, b in cut[:-1])
+    assert not loud(np.zeros(1600, np.float32)) and loud(np.full(1600, 1e-3, np.float32))
+
+
+def test_registry_and_engine(tmp_path):
+    assert miskal.__version__ and set(hub.MODELS) == {'miskal-en', 'miskal-en-lm'}
+    assert hub.files('miskal-en') == ['miskal-en.lct2', 'spm-en-1024-v1.model']
+    with pytest.raises(ValueError, match='unknown model'): miskal.load('miskal-xx')
+    with pytest.raises(FileNotFoundError): miskal.load('miskal-en', model_dir=tmp_path)
+    assert engine_version().count('.') == 2
+    for f in hub.files('miskal-en'): (tmp_path / f).write_bytes(b'not a model')
+    with pytest.raises(ValueError, match='LCT2'): miskal.load('miskal-en', model_dir=tmp_path)

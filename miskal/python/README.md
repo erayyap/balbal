@@ -1,0 +1,73 @@
+# miskal
+
+Tiny speech recognition that runs on the CPU: a 5.9 MB English model and a Rust engine. No GPU, no PyTorch, no ONNX Runtime;
+the only dependency is NumPy.
+
+```bash
+pip install miskal
+miskal run speech.wav
+```
+
+The first run downloads the model (5.9 MB, once) from [freyavoice/miskal-en](https://huggingface.co/freyavoice/miskal-en).
+
+The name comes from the *miskal*, an old unit for weighing gold and pearls: small, but worth something.
+
+| Model | Download | Mean WER / CER over 7 English test sets | Speed |
+|---|---|---|---|
+| **miskal-en** (default) | 5.9 MB | 11.34 / 6.30 % | 130x real time (3 threads) |
+| **miskal-en-lm** | 7.7 MB | 10.67 / 6.15 % | 50x real time (1 thread) |
+
+Speed on a desktop CPU with AVX-512 (Ryzen AI MAX+ 395). Scores per test set are on the model page.
+
+Output is lowercase English: numbers as words, no punctuation, no word timestamps. Noise without speech can come out as a short
+phrase ("thank you"); silence gives empty text.
+
+## Command line
+
+```bash
+miskal run speech.wav                       # text (also: miskal speech.wav)
+miskal run -m miskal-en-lm a.wav b.wav      # with the language model
+miskal run recordings/                      # every audio file in a folder
+miskal run --json -o out/ recordings/       # one JSON file per audio file: text and timings
+miskal download                             # fetch the model files now
+```
+
+WAV files are read directly; MP3, M4A, FLAC, OGG and video files need [FFmpeg](https://ffmpeg.org) on the PATH.
+
+## Python
+
+```python
+import miskal
+
+print(miskal.transcribe('speech.wav')['text'])
+
+model = miskal.load('miskal-en-lm')                  # load once, reuse
+result = model.transcribe(samples, sample_rate=8000) # a NumPy waveform at any sample rate
+```
+
+`transcribe` returns `text`, `no_speech`, `duration_seconds`, `inference_seconds`, `realtime_factor` and `model`. Audio longer
+than 40 s is cut at quiet points and decoded piece by piece.
+
+`MISKAL_HOME` moves the download folder (default `~/.cache/miskal`), `MISKAL_THREADS` sets the engine threads. To work offline,
+run `miskal download` once, or pass `model_dir=` / `--model-dir` with the model files.
+
+## Platforms
+
+Wheels for Linux (x86-64 and ARM64, glibc 2.28+), macOS (Apple Silicon and Intel) and Windows (x86-64), Python 3.9+.
+x86-64 CPUs run fastest (AVX2 / AVX-512 kernels); on ARM the engine uses portable code and is much slower.
+
+## A model made of pictures
+
+The model file also survives as three PNG pictures (one byte per pixel, with a SHA-256 check):
+
+```python
+path = miskal.load_from_images(['part0.png', 'part1.png', 'part2.png'])   # paths or URLs
+model = miskal.load(model_file=path)
+```
+
+`miskal pics-encode model.lct2 -n 3 -o pics/` writes such pictures.
+
+## Source and license
+
+The engine and this package are in [github.com/erayyap/balbal](https://github.com/erayyap/balbal/tree/main/miskal) under `miskal/`.
+Code and miskal-en weights: Apache 2.0.

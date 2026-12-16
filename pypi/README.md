@@ -202,7 +202,7 @@ with; `revision='main'` takes the latest upload.
 ## Links
 
 - Model page: https://erayy.com/balbal
-- Weights: [erayyapagci/balbal-v2](https://huggingface.co/erayyapagci/balbal-v2), [erayyapagci/balbal-v2-manas](https://huggingface.co/erayyapagci/balbal-v2-manas), [erayyapagci/balbal-v2e-zellige](https://huggingface.co/erayyapagci/balbal-v2e-zellige), [erayyapagci/balbal-v2e-calliope](https://huggingface.co/erayyapagci/balbal-v2e-calliope), [erayyapagci/miskal-en](https://huggingface.co/erayyapagci/miskal-en)
+- Weights: [erayyapagci/balbal-v2](https://huggingface.co/erayyapagci/balbal-v2), [erayyapagci/balbal-v2-manas](https://huggingface.co/erayyapagci/balbal-v2-manas), [erayyapagci/balbal-v2e-zellige](https://huggingface.co/erayyapagci/balbal-v2e-zellige), [erayyapagci/balbal-v2e-calliope](https://huggingface.co/erayyapagci/balbal-v2e-calliope), [freyavoice/miskal-en](https://huggingface.co/freyavoice/miskal-en)
 - Code (inference, streaming, training): https://github.com/erayyap/balbal
 
 The code is Apache-2.0. The model weights have their own license (balbal Community License 1.1 for balbal-v2, balbal-v2-manas and balbal-v2e-calliope, CC BY-NC-SA 4.0 for balbal-v2e-zellige, Apache 2.0 for miskal-en; on the model pages).

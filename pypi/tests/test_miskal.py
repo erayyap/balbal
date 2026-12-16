@@ -10,7 +10,7 @@ from balbal.engine import Model
 
 
 def test_registry():
-    assert hub.resolve('miskal-en') == ('registry', 'miskal-en') == hub.resolve('erayyapagci/miskal-en')
+    assert hub.resolve('miskal-en') == ('registry', 'miskal-en') == hub.resolve('erayyapagci/miskal-en') == hub.resolve('freyavoice/miskal-en')
     assert hub.resolve('miskal-en-lm') == ('registry', 'miskal-en-lm')
     assert hub.miskal_files('miskal-en') == ['miskal-en.lct2', 'spm-en-1024-v1.model']
     assert hub.miskal_files('miskal-en-lm') == ['miskal-en.lct2', 'spm-en-1024-v1.model', 'miskal-en-lm.tlm']
