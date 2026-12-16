@@ -2,11 +2,23 @@
 //! weights and activation quantization.
 //!
 //! Same packed layout as the AVX2 kernels (8 rows per block, 4 consecutive k per row). A row block is unpacked once per GEMM
-//! call into signed int8 codes (8 kp bytes, stays in L1), then tiles of up to 8 tokens read it with SDOT (one lane = one
-//! activation quad), or with SMULL + SADALP on cores without dot product (Cortex-A53 / A72). The integer sums are exact and the
-//! float steps are in the order of the x86 kernels, so the output is bit-identical to theirs.
+//! call into signed int8 codes (8 kp bytes, stays in L1), then tiles of up to 8 tokens read it:
+//!   SMMLA (i8mm: Apple M2 and newer, Graviton 3 and newer): 2 rows x 2 tokens x 8 k per instruction;
+//!   SDOT (dot product: Apple M1, Neoverse N1, Cortex-A55 / A75 and newer): one lane = one activation quad;
+//!   SMULL + SADALP (the rest: Cortex-A53 / A72).
+//! The integer sums are exact and the float steps are in the order of the x86 kernels, so the output is bit-identical to theirs.
 use super::{Packed, QAct};
 use std::arch::aarch64::*;
+
+#[target_feature(enable = "neon,dotprod,i8mm")]
+pub unsafe fn gemm_i8mm(p: &Packed, a: &QAct, t: usize, rb0: usize, rb1: usize, bias: Option<&[f32]>, y: *mut f32) {
+    match (p.bits, p.per_row) {
+        (2, true) => pair_blocks::<2, false>(p, a, t, rb0, rb1, bias, y),
+        (2, false) => pair_blocks::<2, true>(p, a, t, rb0, rb1, bias, y),
+        (4, true) => pair_blocks::<4, false>(p, a, t, rb0, rb1, bias, y),
+        _ => pair_blocks::<4, true>(p, a, t, rb0, rb1, bias, y),
+    }
+}
 
 #[target_feature(enable = "neon,dotprod")]
 pub unsafe fn gemm_dotprod(p: &Packed, a: &QAct, t: usize, rb0: usize, rb1: usize, bias: Option<&[f32]>, y: *mut f32) {
@@ -167,6 +179,122 @@ unsafe fn tile_one<const DOT: bool, const GROUPED: bool>(
         }
     }
     store::<GROUPED>(p, a, t0, rb, sum, accf, bias, y);
+}
+
+/// Vd += Vn x Vm^T for two 2 x 8 int8 matrices (the intrinsic is not stable yet).
+#[target_feature(enable = "neon,i8mm")]
+#[inline]
+unsafe fn smmla(acc: int32x4_t, w: int8x16_t, x: int8x16_t) -> int32x4_t {
+    let mut acc = acc;
+    std::arch::asm!("smmla {a:v}.4s, {w:v}.16b, {x:v}.16b", a = inout(vreg) acc, w = in(vreg) w, x = in(vreg) x,
+        options(pure, nomem, nostack, preserves_flags));
+    acc
+}
+
+/// Signed codes of one row block in the SMMLA layout: out[64 m + 16 p + 8 h + j] = weight of row 2 p + h at k = 8 m + j.
+#[inline(always)]
+unsafe fn unpack_pairs<const BITS: u32>(src: *const u8, nqg: usize, off: i32, out: *mut i8) {
+    let off = vdupq_n_s8(off as i8);
+    let mask = vdupq_n_u8(((1u32 << BITS) - 1) as u8);
+    let per_qg = (8 / BITS) as usize / 2;
+    for qg in 0..nqg {
+        for half in 0..2 {
+            let v = vld1q_u8(src.add(qg * 32 + 16 * half));
+            // two quads of the same four rows (one 32-bit lane per row) -> 8 consecutive k per row, two rows per vector
+            let put = |m: usize, lo: uint8x16_t, hi: uint8x16_t| {
+                let lo = vreinterpretq_s32_s8(vsubq_s8(vreinterpretq_s8_u8(lo), off));
+                let hi = vreinterpretq_s32_s8(vsubq_s8(vreinterpretq_s8_u8(hi), off));
+                let dst = out.add((qg * per_qg + m) * 64 + 32 * half);
+                vst1q_s8(dst, vreinterpretq_s8_s32(vzip1q_s32(lo, hi)));
+                vst1q_s8(dst.add(16), vreinterpretq_s8_s32(vzip2q_s32(lo, hi)));
+            };
+            if BITS == 2 {
+                put(0, vandq_u8(v, mask), vandq_u8(vshrq_n_u8::<2>(v), mask));
+                put(1, vandq_u8(vshrq_n_u8::<4>(v), mask), vshrq_n_u8::<6>(v));
+            } else {
+                put(0, vandq_u8(v, mask), vshrq_n_u8::<4>(v));
+            }
+        }
+    }
+}
+
+#[inline(always)]
+unsafe fn pair_blocks<const BITS: u32, const GROUPED: bool>(
+    p: &Packed, a: &QAct, t: usize, rb0: usize, rb1: usize, bias: Option<&[f32]>, y: *mut f32,
+) {
+    let mut scratch = vec![0u8; p.scratch_len(1)];
+    let mut w = vec![0i8; 8 * p.kp];
+    for rb in rb0..rb1 {
+        unpack_pairs::<BITS>(p.rb_ptr(rb, &mut scratch, 0), p.nqg, p.off, w.as_mut_ptr());
+        let w = w.as_ptr();
+        let mut t0 = 0;
+        while t0 + 8 <= t {
+            tile_pairs::<GROUPED, 4, false>(p, a, t0, rb, w, bias, y);
+            t0 += 8;
+        }
+        if t0 + 4 <= t {
+            tile_pairs::<GROUPED, 2, false>(p, a, t0, rb, w, bias, y);
+            t0 += 4;
+        }
+        if t0 + 2 <= t {
+            tile_pairs::<GROUPED, 1, false>(p, a, t0, rb, w, bias, y);
+            t0 += 2;
+        }
+        if t0 < t {
+            tile_pairs::<GROUPED, 1, true>(p, a, t0, rb, w, bias, y);
+        }
+    }
+}
+
+/// [row pair][row, token] sums of one token pair -> the 8 row sums of each token.
+#[inline(always)]
+unsafe fn per_token(acc: [int32x4_t; 4]) -> [[int32x4_t; 2]; 2] {
+    [[vuzp1q_s32(acc[0], acc[1]), vuzp1q_s32(acc[2], acc[3])], [vuzp2q_s32(acc[0], acc[1]), vuzp2q_s32(acc[2], acc[3])]]
+}
+
+/// TP token pairs x 8 rows. ONE: a single last token (it fills both halves of the pair, one result is kept).
+#[inline(always)]
+unsafe fn tile_pairs<const GROUPED: bool, const TP: usize, const ONE: bool>(
+    p: &Packed, a: &QAct, t0: usize, rb: usize, w: *const i8, bias: Option<&[f32]>, y: *mut f32,
+) {
+    let (kp, noct) = (p.kp, p.kp / 8);
+    let xa: [*const i8; TP] = core::array::from_fn(|j| a.xq.as_ptr().add((t0 + 2 * j) * kp));
+    let xb: [*const i8; TP] = core::array::from_fn(|j| a.xq.as_ptr().add((t0 + 2 * j + if ONE { 0 } else { 1 }) * kp));
+    let step = if GROUPED { 8 } else { noct };
+    let mut acc = [[vdupq_n_s32(0); 4]; TP];
+    let mut accf = [[[vdupq_n_f32(0.0); 2]; 2]; TP];
+    for g in 0..noct / step {
+        for m in g * step..(g + 1) * step {
+            let wp = w.add(m * 64);
+            let wv = [vld1q_s8(wp), vld1q_s8(wp.add(16)), vld1q_s8(wp.add(32)), vld1q_s8(wp.add(48))];
+            for j in 0..TP {
+                let x = vcombine_s8(vld1_s8(xa[j].add(m * 8)), vld1_s8(xb[j].add(m * 8)));
+                for r in 0..4 {
+                    acc[j][r] = smmla(acc[j][r], wv[r], x);
+                }
+            }
+        }
+        if GROUPED {
+            let s = p.scales.as_ptr().add((rb * p.ng + g) * 8);
+            let sv = [vld1q_f32(s), vld1q_f32(s.add(4))];
+            for j in 0..TP {
+                let sums = per_token(acc[j]);
+                for c in 0..2 {
+                    for h in 0..2 {
+                        accf[j][c][h] = vfmaq_f32(accf[j][c][h], vcvtq_f32_s32(sums[c][h]), sv[h]);
+                    }
+                }
+                acc[j] = [vdupq_n_s32(0); 4];
+            }
+        }
+    }
+    for j in 0..TP {
+        let sums = per_token(acc[j]);
+        store::<GROUPED>(p, a, t0 + 2 * j, rb, sums[0], accf[j][0], bias, y);
+        if !ONE {
+            store::<GROUPED>(p, a, t0 + 2 * j + 1, rb, sums[1], accf[j][1], bias, y);
+        }
+    }
 }
 
 /// Scale one token's 8 sums into the output (rows past n are dropped).
