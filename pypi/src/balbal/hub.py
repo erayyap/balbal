@@ -29,7 +29,7 @@ ALIASES = {'v2': 'balbal-v2', 'balbal': 'balbal-v2', 'manas': 'balbal-v2-manas',
 # miskal: tiny models on the miskal Rust engine (balbal.miskal). Files of each model in its repo, its languages and the decoder options
 # behind its reported scores (lct_load_json options; settings= / --preset in the CLI of miskal/).
 MISKAL_REPOS = {'en': 'freyavoice/miskal-en'}
-MISKAL_REVISIONS = {'en': 'd0ce9e2acec9d72c9929464c5e29fd8978557518'}
+MISKAL_REVISIONS = {'en': '44eed05c0b7c4917732d62558785f8f7bef21139'}
 MISKAL = {
     'miskal-en': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm=None, languages=['en'], size='5.9 MB',
                       options=dict(preset='tr', blank_bias=-0.5, ctc_weight=0.5)),
