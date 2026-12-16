@@ -7,7 +7,7 @@ import tempfile
 import urllib.request
 
 REPO = 'freyavoice/miskal-en'
-REVISION = 'd0ce9e2acec9d72c9929464c5e29fd8978557518'
+REVISION = '44eed05c0b7c4917732d62558785f8f7bef21139'
 SHA256 = {
     'miskal-en.lct2': '4e33219daf775b16fc2ea7decd5d8c689e833d67d9ad525382e9876e75b1030e',
     'miskal-en-lm.tlm': 'f1fb40d83faffa30197b8da262674967e274bce09cd88d2cea32729e2ae0053f',
