@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "balbal"
-version = "0.7.0"
+version = "0.7.1"
 description = "Open speech recognition on CPU: Turkish balbal-v2 and balbal-v2-manas (and models trained on their architectures), the tiny English miskal-en (5.9 MB), plus the experimental Moroccan Darija model balbal-v2e-zellige and Ancient Greek model balbal-v2e-calliope; weights fetched from Hugging Face on first use."
 readme = "README.md"
 license = "Apache-2.0"
@@ -50,7 +50,7 @@ Homepage = "https://erayy.com/balbal"
 Source = "https://github.com/erayyap/balbal"
 "Model: balbal-v2" = "https://huggingface.co/erayyapagci/balbal-v2"
 "Model: balbal-v2-manas" = "https://huggingface.co/erayyapagci/balbal-v2-manas"
-"Model: miskal-en" = "https://huggingface.co/erayyapagci/miskal-en"
+"Model: miskal-en" = "https://huggingface.co/freyavoice/miskal-en"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

@@ -8,8 +8,14 @@ The name comes from the *miskal*, an old unit for weighing gold and pearls: smal
 
 ## Models
 
-miskal-en (and miskal-en-lm) is on Hugging Face: [erayyapagci/miskal-en](https://huggingface.co/erayyapagci/miskal-en), Apache 2.0.
-The pip package runs it through this engine's C API: `pip install balbal`, then `balbal run --model miskal-en a.wav`.
+From Python or the command line, install the [`miskal` package](python/) (this engine prebuilt, model downloaded on first use):
+
+```bash
+pip install miskal
+miskal run speech.wav
+```
+
+miskal-en (and miskal-en-lm) is on Hugging Face: [freyavoice/miskal-en](https://huggingface.co/freyavoice/miskal-en), Apache 2.0.
 
 | Model | Size | Language model | Command |
 |---|---|---|---|

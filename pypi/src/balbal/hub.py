@@ -11,7 +11,7 @@ A model is one of:
                     the others under the balbal Community License 1.1. Its model.json says so ("license"), and the first download
                     / load prints a notice (license_notice)
   a miskal model    miskal-en / miskal-en-lm: tiny English models (5.9 / 7.7 MB) on the miskal Rust engine (balbal.miskal);
-                    erayyapagci/miskal-en, revision pinned like the others, Apache 2.0
+                    freyavoice/miskal-en, revision pinned like the others, Apache 2.0
   a local folder    model.json, onnx/, lm/ (and optionally decoder.json), used as it is
   a Hugging Face repo id   'owner/name' of a model trained on a balbal architecture, same layout as a local folder (revision default main)
 """
@@ -28,8 +28,8 @@ ALIASES = {'v2': 'balbal-v2', 'balbal': 'balbal-v2', 'manas': 'balbal-v2-manas',
            'calliope': 'balbal-v2e-calliope', 'v2e-calliope': 'balbal-v2e-calliope'}
 # miskal: tiny models on the miskal Rust engine (balbal.miskal). Files of each model in its repo, its languages and the decoder options
 # behind its reported scores (lct_load_json options; settings= / --preset in the CLI of miskal/).
-MISKAL_REPOS = {'en': 'erayyapagci/miskal-en'}
-MISKAL_REVISIONS = {'en': 'cf70215dc6b54a96934e7ea8b583b27c8947101a'}
+MISKAL_REPOS = {'en': 'freyavoice/miskal-en'}
+MISKAL_REVISIONS = {'en': 'd0ce9e2acec9d72c9929464c5e29fd8978557518'}
 MISKAL = {
     'miskal-en': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm=None, languages=['en'], size='5.9 MB',
                       options=dict(preset='tr', blank_bias=-0.5, ctc_weight=0.5)),
@@ -39,7 +39,8 @@ MISKAL = {
 REPOS = {'balbal-v2': 'erayyapagci/balbal-v2', 'balbal-v2-manas': 'erayyapagci/balbal-v2-manas',
          'balbal-v2e-zellige': 'erayyapagci/balbal-v2e-zellige', 'balbal-v2e-calliope': 'erayyapagci/balbal-v2e-calliope',
          **{m: MISKAL_REPOS[spec['repo']] for m, spec in MISKAL.items()}}
-OLD_REPOS = {'erayyapagci/balbal-v2.1-zellige': 'balbal-v2e-zellige'}   # renamed repo (Hugging Face redirects it)
+OLD_REPOS = {'erayyapagci/balbal-v2.1-zellige': 'balbal-v2e-zellige',   # renamed repo (Hugging Face redirects it)
+             'erayyapagci/miskal-en': 'miskal-en'}                     # the repo id balbal 0.7.0 used
 REVISIONS = {'balbal-v2': '2729f924ea12e2cc236eb7350d11c0c83ee3fa6a', 'balbal-v2-manas': 'c651a680a9147b0a7eb3fd7f5f4f914f3f4ddc25',
              'balbal-v2e-zellige': '9bc90a6e2f9165cd1309c2de19329c1b073a65b1', 'balbal-v2e-calliope': '2fe67f961261b935215ad1d046c34e5424948f3b'}
 # Licence of each model's weights (shown by `balbal --help` and in the first-use notice).

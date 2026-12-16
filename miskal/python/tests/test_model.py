@@ -1,0 +1,33 @@
+"""With the real models (downloads them): MISKAL_TEST_AUDIO names a WAV with English speech and MISKAL_TEST_TEXT its transcript."""
+import os
+
+import numpy as np
+import pytest
+
+import miskal
+from miskal.audio import read_audio
+from miskal.cli import main
+
+
+@pytest.fixture(scope='module', params=['miskal-en', 'miskal-en-lm'])
+def model(request):
+    return miskal.load(request.param)
+
+
+def test_noise_and_silence(model):
+    r = model.transcribe(np.zeros(48000, np.float32))
+    assert r['text'] == '' and r['no_speech']
+    for n in (1, 400, 1600):
+        model.transcribe(np.full(n, .1, np.float32))   # must not crash on very short input
+    with pytest.raises(ValueError): model.transcribe(np.zeros(0, np.float32))
+
+
+def test_speech(model, capsys, tmp_path):
+    path, text = os.environ['MISKAL_TEST_AUDIO'], os.environ['MISKAL_TEST_TEXT']
+    assert model.transcribe(path)['text'] == text
+    wave, rate = read_audio(path)
+    assert model.transcribe(wave, rate)['text'] == text
+    assert main(['run', '-m', model.name, path]) == 0 and capsys.readouterr().out.strip() == text
+    if model.name == 'miskal-en': assert main([path]) == 0 and capsys.readouterr().out.strip() == text
+    assert main(['run', '--json', '-m', model.name, '-o', str(tmp_path), path]) == 0
+    assert list(tmp_path.glob('*.json'))

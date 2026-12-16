@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- miskal-en and miskal-en-lm download from the public repository freyavoice/miskal-en (0.7.0 pointed at one that needs a login).
+
 ## 0.7.0
 
 - miskal-en and miskal-en-lm: tiny English speech recognition models (5.9 MB, and 7.7 MB with their language model; Apache 2.0) on the
