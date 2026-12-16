@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- miskal-en and miskal-en-lm are many times faster on Apple Silicon: the miskal engine (0.2.1) has NEON kernels for 64-bit ARM (it ran
+  portable code before). The text is unchanged.
+
 ## 0.7.1
 
 - miskal-en and miskal-en-lm download from the public repository freyavoice/miskal-en (0.7.0 pointed at one that needs a login).

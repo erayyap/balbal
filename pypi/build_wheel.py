@@ -46,7 +46,7 @@ def operator_libraries():
 
 
 def miskal_engine():
-    """The miskal engine's C API library (Rust, ../miskal; needs cargo): liblct_engine.dylib on macOS (arm64, portable kernels),
+    """The miskal engine's C API library (Rust, ../miskal; needs cargo): liblct_engine.dylib on macOS (arm64, NEON kernels),
     lct_engine_v2.dll / lct_engine_v3.dll on Windows (x86-64-v2 / v3, static C runtime; the GEMM kernels pick AVX-512 VNNI / AVX-VNNI
     / AVX2 at run time either way)."""
     manifest = ROOT / 'miskal' / 'Cargo.toml'

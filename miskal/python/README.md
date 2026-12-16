@@ -54,7 +54,8 @@ run `miskal download` once, or pass `model_dir=` / `--model-dir` with the model 
 ## Platforms
 
 Wheels for Linux (x86-64 and ARM64, glibc 2.28+), macOS (Apple Silicon and Intel) and Windows (x86-64), Python 3.9+.
-x86-64 CPUs run fastest (AVX2 / AVX-512 kernels); on ARM the engine uses portable code and is much slower.
+The kernels are picked at run time: AVX2 / AVX-512 on x86-64, NEON (dot product, i8mm) on 64-bit ARM. On one thread of an
+Apple M1 or of a Neoverse N2 server core miskal-en runs at 17x real time or better.
 
 ## A model made of pictures
 
