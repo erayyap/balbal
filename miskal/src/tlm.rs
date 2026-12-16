@@ -134,7 +134,7 @@ mod x86 {
 
     #[inline(always)]
     unsafe fn madd(a: __m512, b: __m512, c: __m512) -> __m512 {
-        if cfg!(target_feature = "fma") {
+        if cfg!(any(target_feature = "fma", target_arch = "aarch64")) {
             _mm512_fmadd_ps(a, b, c)
         } else {
             _mm512_add_ps(_mm512_mul_ps(a, b), c)
