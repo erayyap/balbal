@@ -71,7 +71,7 @@ def main():
     torch.manual_seed(args.seed)
     tokenizer = spm.SentencePieceProcessor(model_file=args.tokenizer)
     config = Path(__file__).with_name("lm-en.json" if args.lm else "miskal-en.json")
-    settings = json.loads(config.read_text())
+    settings = json.loads(config.read_text(encoding="utf-8"))
     if len(tokenizer) != settings["vocab_size"]:
         parser.error("expected a 1024-piece SentencePiece model")
     if args.lm:

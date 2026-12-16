@@ -24,7 +24,7 @@ def main():
         out = Path(tmp)
         inputs = out / "tiny.jsonl"
         rng = np.random.default_rng(42)
-        with inputs.open("w") as f:
+        with inputs.open("w", encoding="utf-8") as f:
             for i, text in enumerate(["hello", "hello world"]):
                 audio = f"{i}.wav"
                 sf.write(out / audio, rng.normal(0, 0.05, 16000 + i * 8000), 16000)
