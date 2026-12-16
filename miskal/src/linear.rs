@@ -19,6 +19,8 @@ pub struct Linear {
     pub w: WData,
     pub b: Option<Vec<f32>>,
     pub packed: Option<Packed>,
+    #[cfg(target_os = "linux")]
+    pub(crate) gpu: Option<crate::cuda::Layer>,
 }
 
 #[inline(always)]
@@ -79,6 +81,13 @@ fn dot_i8(x: &[f32], q: &[i8]) -> f32 {
 }
 
 impl Linear {
+    pub fn on_gpu(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.gpu.is_some();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     pub fn params(&self) -> usize {
         self.n * self.k + self.b.as_ref().map_or(0, |b| b.len())
     }
@@ -166,6 +175,20 @@ impl Linear {
 
     /// y (t x n) = x (t x k) @ W^T + b with the active kernel (packed fast path if prepared, else reference).
     pub fn forward(&self, x: &[f32], t: usize, y: &mut [f32]) {
+        #[cfg(target_os = "linux")]
+        if let Some(gpu) = &self.gpu {
+            if t > 0 {
+                if let Err(err) = gpu.forward(x, y, self.n, self.k, t) {
+                    gpu.fail(err);
+                    y[..t * self.n].fill(0.);
+                } else if let Some(b) = &self.b {
+                    for row in y[..t * self.n].chunks_exact_mut(self.n) {
+                        for (v, bias) in row.iter_mut().zip(b) { *v += bias; }
+                    }
+                }
+            }
+            return;
+        }
         if let Some(p) = &self.packed {
             p.forward(x, t, self.b.as_deref(), y);
         } else {

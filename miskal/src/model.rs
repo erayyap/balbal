@@ -61,7 +61,7 @@ impl Loader {
             let k = q.codes.len() / n;
             let gs = if q.group == 0 { k } else { q.group };
             if k % gs == 0 {
-                let mut l = Linear { n, k, w: WData::Codes { fmt: q.fmt, codes: q.codes, scales: q.scales, gs }, b, packed: None };
+                let mut l = Linear { n, k, w: WData::Codes { fmt: q.fmt, codes: q.codes, scales: q.scales, gs }, b, packed: None, #[cfg(target_os = "linux")] gpu: None };
                 let pack = match self.kernel {
                     Kernel::Ref => false,
                     Kernel::F32 => true,
@@ -80,12 +80,12 @@ impl Loader {
             for i in 0..n * k {
                 w[i] = q.codes[i] as f32 * q.scales[i / gs];
             }
-            return Ok(Linear { n, k, w: WData::Dense(w), b, packed: None });
+            return Ok(Linear { n, k, w: WData::Dense(w), b, packed: None, #[cfg(target_os = "linux")] gpu: None });
         }
         let t = self.lct.small.remove(&wn).ok_or_else(|| format!("missing tensor {wn}"))?;
         let n = t.shape[0];
         let k = t.data.len() / n;
-        Ok(Linear { n, k, w: WData::Dense(t.data), b, packed: None })
+        Ok(Linear { n, k, w: WData::Dense(t.data), b, packed: None, #[cfg(target_os = "linux")] gpu: None })
     }
 
     pub fn leftover(&self) -> Vec<String> {
@@ -609,8 +609,8 @@ impl Model {
         let d = self.cfg.d_model;
         let h = ff.h;
         ws.z.resize(t * d, 0.0);
-        let fuse_w12 = ff.w12.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
-        let fuse_w3 = ff.w3.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
+        let fuse_w12 = !ff.w12.on_gpu() && ff.w12.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
+        let fuse_w3 = !ff.w3.on_gpu() && ff.w3.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
         let nth = crate::pool::active_threads(crate::kernels::threads()).min(t / 16).max(1);
         if nth > 1 && fuse_w12 && fuse_w3 {
             let z_ptr = ws.z.as_mut_ptr() as usize;
@@ -649,7 +649,7 @@ impl Model {
             });
             return;
         }
-        let tile = tok_tile().min(t.max(1));
+        let tile = if ff.w12.on_gpu() { t.max(1) } else { tok_tile().min(t.max(1)) };
         ws.a.resize(tile * 2 * h, 0.0);
         if !fuse_w12 {
             norm_rows(x, t, d, nw, film, &mut ws.y);
@@ -713,7 +713,7 @@ impl Model {
         if dk != 64 {
             ws.k[..nh * dk * tp].fill(0.0);
         }
-        let tile = tok_tile().min(t.max(1));
+        let tile = if at.qkv.on_gpu() { t.max(1) } else { tok_tile().min(t.max(1)) };
         ws.a.resize(tile * 3 * d, 0.0);
         let mut ta = 0;
         while ta < t {
@@ -818,8 +818,8 @@ impl Model {
         let d = self.cfg.d_model;
         let k = self.cfg.conv_kernel;
         let padl = if self.cfg.conv_causal { k - 1 } else { (k - 1) / 2 };
-        let fuse_pw1 = cv.pw1.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
-        let fuse_pw2 = cv.pw2.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
+        let fuse_pw1 = !cv.pw1.on_gpu() && cv.pw1.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
+        let fuse_pw2 = !cv.pw2.on_gpu() && cv.pw2.packed.as_ref().is_some_and(|p| p.can_fuse_qact());
         let nth = crate::pool::active_threads(crate::kernels::threads()).min(t / 16).max(1);
         // GLU output goes to ws.q (already t x d from attention), so ws.g stays FF-tile sized
         if nth > 1 && fuse_pw1 && fuse_pw2 {
@@ -880,7 +880,7 @@ impl Model {
         let mut row_tmp = vec![0f32; d];
         // Token-tile pw1 + GLU to keep ws.a small in L2 and lower peak RSS on long clips
         ws.q.resize(t * d, 0.0);
-        let tile = tok_tile().min(t.max(1));
+        let tile = if cv.pw1.on_gpu() { t.max(1) } else { tok_tile().min(t.max(1)) };
         ws.a.resize(tile * 2 * d, 0.0);
         if !fuse_pw1 {
             norm_rows(x, t, d, nw, film, &mut ws.y);

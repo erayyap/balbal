@@ -32,7 +32,9 @@ def prepare(array, settings):
         a = a / temperature
         a[:, -1] += bias
         maximum = a.max(axis=1, keepdims=True)
-        a = a - (maximum + np.log(np.exp(a - maximum).sum(axis=1, keepdims=True)))
+        scratch = np.subtract(a, maximum)
+        np.exp(scratch, out=scratch)
+        a -= maximum + np.log(scratch.sum(axis=1, keepdims=True))
     kept = np.arange(len(a))
     collapse = settings.get('blank_collapse')
     if collapse is not None:
@@ -40,7 +42,7 @@ def prepare(array, settings):
         confident = a[:, -1] > math.log(collapse)
         # Keep the last blank of every confident run: the blank separating two repeated tokens is never dropped.
         keep = np.ones(len(a), dtype=bool); keep[:-1] = ~(confident[:-1] & confident[1:])
-        a, kept = a[keep], kept[keep]
+        if not keep.all(): a, kept = a[keep], kept[keep]
     if not np.isfinite(a).all(): raise FloatingPointError('Nonfinite decoder input')
     return np.ascontiguousarray(a, dtype=np.float32), kept
 

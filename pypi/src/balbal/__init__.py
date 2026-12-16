@@ -13,5 +13,5 @@ from .engine import Model, load, transcribe
 from .hub import MODELS, download
 from .streaming import LiveStream
 
-__version__ = '0.8.0'
+__version__ = '0.9.0'
 __all__ = ['Model', 'LiveStream', 'load', 'transcribe', 'download', 'MODELS', '__version__']

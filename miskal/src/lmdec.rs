@@ -1034,10 +1034,10 @@ fn ctc_columns(m: &Model, enc: &[f32], t: usize, col: &[u32], nc: usize) -> Vec<
         m.head.forward(&enc[t0 * d..(t0 + n) * d], n, &mut lg[..n * v1]);
         for i in 0..n {
             let row = &mut lg[i * v1..(i + 1) * v1];
-            crate::ops::log_softmax(row);
+            let norm = crate::ops::log_normalizer(row);
             let o = &mut out[(t0 + i) * nc..(t0 + i + 1) * nc];
             for &(k, c) in &used {
-                o[c] = row[k];
+                o[c] = row[k] - norm;
             }
         }
         t0 += n;

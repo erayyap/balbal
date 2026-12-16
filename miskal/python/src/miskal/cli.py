@@ -36,7 +36,7 @@ def run(args):
     targets = {f: args.output_dir / rel.with_suffix(suffix) for f, rel in files} if args.output_dir else {}
     if len(set(targets.values())) != len(targets):
         print('miskal: two inputs would write the same output file', file=sys.stderr); return 2
-    model, status = Model(args.model, threads=args.threads, model_dir=args.model_dir), 0
+    model, status = Model(args.model, threads=args.threads, device=args.provider, model_dir=args.model_dir), 0
     for path, _ in files:
         try:
             result = model.transcribe(path)
@@ -59,6 +59,7 @@ def parser():
     sub = p.add_subparsers(dest='command', required=True)
     r = sub.add_parser('run', help='transcribe audio files')
     r.add_argument('audio', type=Path, nargs='+', help='files or folders: WAV; other formats (MP3, FLAC, video, ...) through FFmpeg')
+    r.add_argument('--provider', metavar='cpu|cuda[:N]', help='encoder device (CUDA requires Linux)')
     r.add_argument('--threads', '-t', type=int, default=None, help='engine threads (default: MISKAL_THREADS, else 3; miskal-en-lm: 1)')
     r.add_argument('--model-dir', type=Path, default=None, help='a local folder with the model files instead of the download')
     r.add_argument('--json', action='store_true', help='one JSON line per file (text, timings)')

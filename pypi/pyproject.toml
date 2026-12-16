@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "balbal"
-version = "0.8.0"
-description = "Open speech recognition on CPU: Turkish balbal-v2 and balbal-v2-manas (and models trained on their architectures), the tiny English miskal-en (5.9 MB), plus the experimental Moroccan Darija model balbal-v2e-zellige and Ancient Greek model balbal-v2e-calliope; weights fetched from Hugging Face on first use."
+version = "0.9.0"
+description = "Open speech recognition on CPU and optional NVIDIA GPU: Turkish balbal-v2 and balbal-v2-manas (and models trained on their architectures), the tiny English miskal-en (5.9 MB), plus the experimental Moroccan Darija model balbal-v2e-zellige and Ancient Greek model balbal-v2e-calliope; weights fetched from Hugging Face on first use."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
