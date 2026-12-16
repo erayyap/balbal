@@ -6,6 +6,8 @@ language model for miskal-en-lm) and the SentencePiece `.model`.
 
 The name comes from the *miskal*, an old unit for weighing gold and pearls: small, but worth something.
 
+[Train Miskal English](training/) with PyTorch and export acoustic and language models for this runtime.
+
 ## Models
 
 From Python or the command line, install the [`miskal` package](python/) (this engine prebuilt, model downloaded on first use):

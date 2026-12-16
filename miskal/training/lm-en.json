@@ -1,0 +1,11 @@
+{
+  "vocab_size": 1024,
+  "d_model": 384,
+  "n_layers": 7,
+  "n_heads": 6,
+  "n_kv_heads": 2,
+  "d_ff": 704,
+  "max_seq_len": 256,
+  "emb_group_size": 64,
+  "rope_base": 10000.0
+}
