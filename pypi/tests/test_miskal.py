@@ -70,4 +70,9 @@ def test_miskal_model(miskal_model, speech):
         assert set(r) >= {'text', 'words', 'no_speech', 'duration_seconds', 'inference_seconds', 'realtime_factor', 'model', 'runtime'}
         assert r['text'] == r['text'].lower() and r['duration_seconds'] == len(wave) / 16000
         assert miskal_model.transcribe(wave)['text'] == r['text']   # deterministic
-    with pytest.raises(NotImplementedError): miskal_model.stream()
+    with pytest.raises(ValueError): miskal_model.stream('window')
+    stream = miskal_model.stream()
+    assert stream.accept(bytes(32000)) == []
+    assert stream.finish() == [] and stream.stats['audio_seconds'] == 1
+    events = list(miskal_model.transcribe_stream([wave], chunk=2., endpoint=40., max_segment=40.))
+    assert ' '.join(e['text'] for e in events if e['type'] == 'final') == r['text']

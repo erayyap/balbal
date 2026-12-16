@@ -354,6 +354,16 @@ class LiveStream:
         self.mode = mode
         itn_text = model._itn[0] if itn and model._itn else None
         self.itn = itn_text
+        if model.runtime == 'miskal':
+            from ._stream import LiveStream as MiskalStream
+            if mode != 'segment' or hotwords or 'right' in options:
+                raise ValueError('miskal supports segment mode without hotwords or right lookahead')
+            if options.get('max_segment') is None:
+                options.pop('max_segment', None)
+            self._stream = MiskalStream(model._stream_text, **options)
+            self.options = self._stream.options
+            self.audio_seconds, self.finished = 0., False
+            return
         self.engine = _Engine(model, hotwords or None)
         if options.get('max_segment') is None: options['max_segment'] = 5. if mode == 'segment' else 20.
         self.options = options

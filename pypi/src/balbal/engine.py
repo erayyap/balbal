@@ -128,7 +128,7 @@ class Model:
     model      'balbal-v2' (default, 45M, Turkish), 'balbal-v2-manas' (313M, Turkish + English) or 'balbal-v2e-zellige' (Moroccan
                Darija, CC BY-NC-SA 4.0 non-commercial; offline only) or 'balbal-v2e-calliope' (Ancient Greek, classical
                pronunciation); short: 'v2', 'manas', 'zellige', 'calliope'. 'miskal-en' and 'miskal-en-lm' (tiny English models,
-               5.9 / 7.7 MB; offline only, no word timestamps) give a balbal.miskal.MiskalModel. Also a
+               5.9 / 7.7 MB; segment streaming, no word timestamps) give a balbal.miskal.MiskalModel. Also a
                local model folder or the Hugging Face repo id ('owner/name') of a model trained on a balbal architecture
     runtime    'fast' (default) or 'onnx' (standard operators only)
     threads    CPU threads (default: BALBAL_THREADS, else min(8, CPU count))

@@ -135,6 +135,21 @@ class Model:
         finally:
             self._lib.lct_free_string(out)
 
+    def stream(self, sample_rate=16000, **options):
+        """Live mono audio. Times in seconds: chunk=.32, endpoint=.5, max_segment=8."""
+        from ._stream import LiveStream
+        return LiveStream(self._stream_text, sample_rate, **options)
+
+    def _stream_text(self, wave, rate):
+        return self._decode(wave, rate) if loud(wave) else ''
+
+    def transcribe_stream(self, pieces, sample_rate=16000, **options):
+        """Yield partial and final events from an iterable of PCM chunks."""
+        stream = self.stream(sample_rate, **options)
+        for piece in pieces:
+            yield from stream.accept(piece)
+        yield from stream.finish()
+
     def transcribe(self, audio, sample_rate=None):
         """Speech -> {'text', 'no_speech', 'duration_seconds', 'inference_seconds', 'realtime_factor', 'model'}.
         audio: a file path, or a waveform array at `sample_rate` (default 16000). Text is lowercase, numbers as words, no punctuation."""

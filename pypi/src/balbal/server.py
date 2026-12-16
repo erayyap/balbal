@@ -234,7 +234,12 @@ def create_app(models=('balbal-v2',), workers=1, threads=None, runtime='fast', a
             itn_on = q.get('itn', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
             hot = [w.strip() for w in q.get('hotwords', '').split(',') if w.strip()] or None
             k = pool.next_worker()
-            stream = await run_in_threadpool(pool.run_on, k, lambda w: w[name].stream(mode, hotwords=hot, itn=itn_on))
+            try:
+                stream = await run_in_threadpool(pool.run_on, k, lambda w: w[name].stream(mode, hotwords=hot, itn=itn_on))
+            except (ValueError, NotImplementedError) as error:
+                await ws.send_json(dict(type='error', message=str(error)))
+                await ws.close(code=1008)
+                return
             await ws.send_json(dict(type='ready', model=name, config=dict(stream.options, mode=mode), worker=k))
             await _pump(ws, stream, lambda fn: run_in_threadpool(pool.run_on, k, lambda w: fn()), WebSocketDisconnect)
         finally:

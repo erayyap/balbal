@@ -31,3 +31,16 @@ def test_speech(model, capsys, tmp_path):
     if model.name == 'miskal-en': assert main([path]) == 0 and capsys.readouterr().out.strip() == text
     assert main(['run', '--json', '-m', model.name, '-o', str(tmp_path), path]) == 0
     assert list(tmp_path.glob('*.json'))
+
+
+def test_live(model):
+    wave, rate = read_audio(os.environ['MISKAL_TEST_AUDIO'])
+    stream = model.stream(rate, chunk=2., endpoint=30., max_segment=30.)
+    events = []
+    for i in range(0, len(wave), 1301):
+        events.extend(stream.accept(wave[i:i + 1301]))
+    assert events and all(e['type'] == 'partial' for e in events)
+    assert stream.transcript() == ''
+    assert stream.finish()[0]['text'] == stream.transcript() == os.environ['MISKAL_TEST_TEXT']
+    assert stream.finish() == []
+    with pytest.raises(RuntimeError): stream.accept(wave)

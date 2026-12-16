@@ -27,9 +27,13 @@ Greek without punctuation.
 **miskal-en** (`--model miskal-en`) is a tiny English model: 5.9 MB, or 7.7 MB as **miskal-en-lm** with its language model, run by
 the miskal Rust engine that ships in the wheel. Mean WER over seven English test sets (AMI, Earnings-22, GigaSpeech, SPGISpeech,
 URGENT-2024, Monsoon, VoxPopuli): 11.34% (miskal-en), 10.67% (miskal-en-lm, 40x real time on one CPU thread). Apache 2.0. It writes
-lowercase words without punctuation, offline only: no per-word timestamps (so no srt / vtt), no `balbal live`, no hotwords.
+lowercase words without punctuation. Live transcription works with `model.stream()`, `model.transcribe_stream()`,
+`balbal live` and WebSocket `/v1/stream` in segment mode. Miskal re-decodes the current segment every 0.32 s
+and closes it after 0.5 s of quiet or at 8 s. A forced cut can split a word. No window mode, lookahead setting,
+hotwords or per-word timestamps (so no srt / vtt).
 
 ```bash
+balbal live --model miskal-en                # microphone
 balbal run --model miskal-en speech.wav       # 5.9 MB download
 balbal run --model miskal-en-lm speech.wav    # 7.7 MB, more accurate
 ```

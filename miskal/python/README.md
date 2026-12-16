@@ -22,6 +22,33 @@ Speed on a desktop CPU with AVX-512 (Ryzen AI MAX+ 395). Scores per test set are
 Output is lowercase English: numbers as words, no punctuation, no word timestamps. Noise without speech can come out as a short
 phrase ("thank you"); silence gives empty text.
 
+## Live transcription
+
+Both English models accept live mono audio. Feed float samples in [-1, 1], int16 arrays or little-endian int16 bytes.
+
+```python
+import miskal
+
+model = miskal.load()
+stream = model.stream(sample_rate=16000)
+import sys
+for piece in iter(lambda: sys.stdin.buffer.read(1600), b''):
+    for event in stream.accept(piece):
+        print(event)
+for event in stream.finish():
+    print(event)
+print(stream.transcript())
+```
+
+For an iterable of chunks, use `for event in model.transcribe_stream(chunks): ...`.
+From a shell, pipe raw PCM into `miskal live --sample-rate 16000` for one JSON event per line.
+
+Each update re-decodes the open segment every `chunk` seconds (default 0.32, rounded to a 20 ms frame).
+Replace the current partial with each update. Its `stable` prefix is the agreement between two passes and can change.
+A `final` closes the segment after a quiet pause (`endpoint=0.5`), at the length limit (`max_segment=8`, preferring
+a short pause near the limit), or on `finish()`. Times are in seconds. Long uninterrupted speech can split mid-word.
+The transcript contains finals only. Increasing `chunk` reduces CPU use at the cost of slower updates.
+
 ## Command line
 
 ```bash

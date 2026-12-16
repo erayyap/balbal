@@ -148,10 +148,11 @@ def main(argv=None):
         if args.domain_lm is not None and not args.domain_lm.is_dir(): p.error(f'no such directory: {args.domain_lm}')
         args.settings = lm_settings(args)
     if args.command in ('run', 'live', 'download') and is_miskal(args.model):
-        if args.command == 'live': p.error(f'{args.model} is offline only (no live streaming); balbal live needs a balbal model')
+        if args.command == 'live' and (args.mode != 'segment' or args.right is not None):
+            p.error('miskal supports segment mode without --right')
         if args.command == 'run' and not args.json and args.format in ('srt', 'vtt'):
             p.error(f'{args.model} gives no word timestamps, so no subtitles: use --format txt or json')
-        if args.command == 'run' and (args.domain_lm is not None or args.domain_weight is not None or args.hotwords):
+        if args.command in ('run', 'live') and (args.domain_lm is not None or args.domain_weight is not None or args.hotwords):
             p.error(f'{args.model} takes no --domain-lm / --hotwords (KenLM decoder options of the balbal models)')
 
     if args.command == 'wyoming':

@@ -12,7 +12,7 @@ Each registry model decodes with the settings behind its reported scores (hub.MI
 0 / 427 / 853 samples of front padding rescored together, input RMS-normalised to -20 dBFS; the -lm models add their language
 model). Output: lowercase words, numbers as words, no punctuation (a model of a language with an ITN in balbal.lang gets it unless
 itn=False).
-Offline only: no per-word timestamps (result['words'] is empty), no live streaming, no hotwords. Audio longer than
+Live audio uses segment mode. No per-word timestamps or hotwords. Audio longer than
 PIECE_SECONDS is cut at its quietest 100 ms between PIECE_MIN_SECONDS and PIECE_SECONDS of each piece and the pieces are
 decoded one by one.
 """
@@ -174,4 +174,7 @@ class MiskalModel(Model):
         raise NotImplementedError('miskal models have no CTC emission output here; use transcribe()')
 
     def _require_streaming(self):
-        raise NotImplementedError(f'{self.model} is offline only: live streaming (balbal live, WebSocket /v1/realtime) needs a balbal model')
+        return  # segment streaming uses text(), without CTC emissions
+
+    def _stream_text(self, wave, rate):
+        return self.text(wave) if loud(wave) else ''

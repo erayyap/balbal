@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Stream miskal-en and miskal-en-lm in segment mode from Python, `balbal live` or the WebSocket API.
+
 ## 0.7.2
 
 - miskal-en and miskal-en-lm are many times faster on Apple Silicon: the miskal engine (0.2.1) has NEON kernels for 64-bit ARM (it ran

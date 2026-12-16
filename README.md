@@ -31,7 +31,8 @@ balbal run speech.wav                         # balbal-v2; the model downloads f
 balbal run --model manas --json speech.mp3    # balbal-v2-manas; text + per-word timestamps and confidences
 balbal run --model zellige speech.wav         # balbal-v2e-zellige: Moroccan Darija (experimental, non-commercial weights)
 balbal run --model calliope speech.wav        # balbal-v2e-calliope: Ancient Greek, classical pronunciation (experimental)
-balbal run --model miskal-en speech.wav        # miskal-en: tiny English model (5.9 MB; miskal-en-lm 7.7 MB), Rust engine, offline
+balbal run --model miskal-en speech.wav        # miskal-en: tiny English model (5.9 MB; miskal-en-lm 7.7 MB), Rust engine
+balbal live --model miskal-en                  # live English transcription
 balbal run -f srt -o subs/ videos/            # subtitles for every audio / video file in a folder
 pip install 'balbal[live]';    balbal live     # live microphone transcription
 pip install 'balbal[server]';  balbal serve    # OpenAI-compatible API + live WebSocket
