@@ -29,6 +29,7 @@ struct Context {
     y: Ptr,
     nx: usize,
     ny: usize,
+    get: unsafe extern "C" fn(*mut i32) -> Status,
     set: unsafe extern "C" fn(i32) -> Status,
     malloc: unsafe extern "C" fn(*mut Ptr, usize) -> Status,
     free: unsafe extern "C" fn(Ptr) -> Status,
@@ -48,12 +49,41 @@ fn check(s: Status) -> Result<(), String> {
         Err(format!("CUDA/cuBLAS error {s}"))
     }
 }
+// Do not change the caller's active device, including on error paths.
+struct DeviceGuard {
+    previous: i32,
+    set: unsafe extern "C" fn(i32) -> Status,
+}
+impl Drop for DeviceGuard {
+    fn drop(&mut self) {
+        if self.previous >= 0 {
+            unsafe {
+                (self.set)(self.previous);
+            }
+        }
+    }
+}
+impl Context {
+    fn select(&self) -> Result<DeviceGuard, String> {
+        let mut previous = -1;
+        unsafe {
+            check((self.get)(&mut previous))?;
+            if previous != self.device {
+                check((self.set)(self.device))?;
+            } else {
+                previous = -1;
+            }
+        }
+        Ok(DeviceGuard {
+            previous,
+            set: self.set,
+        })
+    }
+}
 impl Drop for Context {
     fn drop(&mut self) {
         unsafe {
-            if (self.set)(self.device) != 0 {
-                return;
-            }
+            let Ok(_guard) = self.select() else { return };
             for p in self.weights.iter().copied().chain([self.x, self.y]) {
                 if !p.is_null() {
                     (self.free)(p);
@@ -91,6 +121,7 @@ impl Context {
             y: std::ptr::null_mut(),
             nx: 0,
             ny: 0,
+            get: sym!(rt, b"cudaGetDevice"),
             set: sym!(rt, b"cudaSetDevice"),
             malloc: sym!(rt, b"cudaMalloc"),
             free: sym!(rt, b"cudaFree"),
@@ -100,7 +131,7 @@ impl Context {
             _blas: blas,
             _rt: rt,
         };
-        check((c.set)(device))?;
+        let _guard = c.select()?;
         check(create(&mut c.handle))?;
         Ok(c)
     }
@@ -113,7 +144,7 @@ impl Context {
         k: i32,
         t: i32,
     ) -> Result<(), String> {
-        check((self.set)(self.device))?;
+        let _guard = self.select()?;
         let xb = std::mem::size_of_val(x);
         let yb = std::mem::size_of_val(y);
         for (ptr, cap, size) in [
@@ -186,6 +217,7 @@ impl Layer {
 pub fn enable(model: &mut crate::model::Model, device: i32) -> Result<(), String> {
     let ctx = Arc::new(Mutex::new(unsafe { Context::new(device)? }));
     let mut c = ctx.lock().unwrap();
+    let _guard = c.select()?;
     for l in model.linears_mut() {
         if l.n.min(l.k) < 32 {
             continue;

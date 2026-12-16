@@ -44,3 +44,10 @@ def test_live(model):
     assert stream.finish()[0]['text'] == stream.transcript() == os.environ['MISKAL_TEST_TEXT']
     assert stream.finish() == []
     with pytest.raises(RuntimeError): stream.accept(wave)
+
+
+def test_device_selection(monkeypatch):
+    monkeypatch.setenv('MISKAL_DEVICE', 'cuda:-1')
+    assert miskal.load(device='cpu').device == 'cpu'
+    with pytest.raises(ValueError, match='expected cpu'):
+        miskal.load()

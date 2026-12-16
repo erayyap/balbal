@@ -116,7 +116,7 @@ def cuda_available():
 def resolve_device(device=None):
     """'cpu' | 'cuda' | 'cuda:N' from device= / BALBAL_DEVICE (default cpu)."""
     d = str(device or os.getenv('BALBAL_DEVICE') or 'cpu').strip().lower()
-    if d in ('gpu', 'cuda'): d = 'cuda'
+    if d == 'gpu': d = 'cuda'
     if d != 'cpu' and not (d.startswith('cuda:') and d[5:].isdigit()) and d != 'cuda':
         raise ValueError(f"device must be 'cpu', 'cuda' or 'cuda:N', got {device!r}")
     if d.startswith('cuda') and not cuda_available():
@@ -126,7 +126,7 @@ def resolve_device(device=None):
 
 
 def cuda_providers(device):
-    """Execution providers for a CUDA device: exact fp32 math (no TF32), no exhaustive cuDNN algorithm search (lengths vary), optional memory cap
+    """Execution providers for a CUDA device: FP32 math (no TF32), no exhaustive cuDNN algorithm search (lengths vary), optional memory cap
     (BALBAL_CUDA_MEM_GB) and the CPU provider for the few shape operators."""
     index = int(device.split(':')[1]) if ':' in device else 0
     options = {'device_id': index, 'use_tf32': 0, 'arena_extend_strategy': 'kSameAsRequested', 'cudnn_conv1d_pad_to_nc1d': 1,
@@ -289,10 +289,10 @@ class Model:
         for _, lp, acoustic in self.windows(wave, chunk_seconds, overlap_seconds):
             pending.append(lp)
             if sum(len(p) for p in pending) < segment: continue
-            buf = np.concatenate(pending)
+            buf = pending[0] if len(pending) == 1 else np.concatenate(pending)
             cut = silence_cut(buf[-len(lp):, -1]) + len(buf) - len(lp)
             decode(buf[:cut], start); start += cut; pending = [buf[cut:]]
-        buf = np.concatenate(pending)
+        buf = pending[0] if len(pending) == 1 else np.concatenate(pending)
         if len(buf): decode(buf, start)
         return dict(text=' '.join(texts), words=words, acoustic_seconds=acoustic, decoder_seconds=decoding)
 

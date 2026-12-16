@@ -147,10 +147,9 @@ def main(argv=None):
     y.add_argument('--no-itn', action='store_true', help='keep numbers as spoken words (default: digits, for Turkish models)')
     y.add_argument('--keep-no-speech', action='store_true', help='return the text of commands without confident speech (default: empty)')
     args = p.parse_args(argv)
-    if getattr(args, 'provider', None): os.environ['BALBAL_DEVICE'] = args.provider
     if args.command in ('run', 'download') and not is_miskal(args.model):
         from .engine import resolve_device
-        if resolve_device() != 'cpu': args.runtime = 'onnx'
+        if resolve_device(args.provider) != 'cpu': args.runtime = 'onnx'
     if args.command in ('run', 'live', 'serve'):
         if args.domain_lm is not None and not args.domain_lm.is_dir(): p.error(f'no such directory: {args.domain_lm}')
         args.settings = lm_settings(args)
@@ -165,13 +164,13 @@ def main(argv=None):
     if args.command == 'wyoming':
         from .wyoming_server import serve as wyoming
         wyoming(args.model or ['balbal-v2'], args.uri, max(1, args.workers), args.threads, args.runtime, args.hotwords, args.use_ha_names,
-                not args.no_itn, args.keep_no_speech)
+                not args.no_itn, args.keep_no_speech, device=args.provider)
         return
 
     if args.command == 'serve':
         from .server import serve
         serve(args.model or ['balbal-v2'], args.host, args.port, max(1, args.workers), args.threads, args.runtime, args.api_key, args.max_mb,
-              max(0, args.queue), max(0, args.max_streams), settings=args.settings)
+              max(0, args.queue), max(0, args.max_streams), settings=args.settings, device=args.provider)
         return
 
     if args.command == 'live':

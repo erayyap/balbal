@@ -67,6 +67,7 @@ def parser():
     d = sub.add_parser('download', help='download the model files without transcribing')
     live = sub.add_parser('live', help='read mono signed 16-bit little-endian PCM from stdin and print JSON events')
     live.add_argument('--sample-rate', type=int, default=16000)
+    live.add_argument('--provider', metavar='cpu|cuda[:N]', help='encoder device (CUDA requires Linux)')
     for s in (r, d, live):
         s.add_argument('--model', '-m', choices=tuple(hub.MODELS), default=hub.DEFAULT_MODEL,
                        help=f'miskal-en (5.9 MB) or miskal-en-lm (7.7 MB, more accurate); default {hub.DEFAULT_MODEL}')
@@ -87,7 +88,7 @@ def main(argv=None):
     try:
         if args.command == 'live':
             pieces = iter(lambda: sys.stdin.buffer.read(640), b'')
-            for event in Model(args.model).transcribe_stream(pieces, args.sample_rate):
+            for event in Model(args.model, device=args.provider).transcribe_stream(pieces, args.sample_rate):
                 print(json.dumps(event), flush=True)
             return 0
         if args.command == 'run':
