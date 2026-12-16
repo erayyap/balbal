@@ -43,7 +43,7 @@ import balbal
 print(balbal.transcribe("speech.wav")["text"])
 ```
 
-On Android: [balbal-android-0.9.apk](https://github.com/erayyap/balbal/releases/download/android-v0.9/balbal-android-0.9.apk) (36 MB, Android 8+, arm64). Both models run offline on the phone; tap İndir in the app to download one. The big button records and transcribes once; Canlı shows the text while you speak.
+On Android: [balbal-android-0.11.apk](https://github.com/erayyap/balbal/releases/download/android-v0.11/balbal-android-0.11.apk) (53 MB, Android 8+, arm64). Both models run offline on the phone; tap İndir in the app to download one. The big button records and transcribes once; Canlı shows the text while you speak. Open **Klavye** to enable Turkish voice typing in other apps. Turn on **TR → EN** for on-device English translation after a one-time model download.
 
 The [`balbal` package](https://pypi.org/project/balbal/) is the CPU inference below (fast graph + native KenLM beam decoder),
 prebuilt; its sources and wheel build are in [`pypi/`](pypi/). The rest of this README runs from a checkout.
