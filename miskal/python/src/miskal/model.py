@@ -14,7 +14,7 @@ from .audio import as_mono, read_audio
 
 NATIVE = Path(__file__).resolve().parent / '_native'
 # Audio longer than PIECE_SECONDS is cut at its quietest 100 ms between PIECE_MIN_SECONDS and PIECE_SECONDS; the pieces are decoded
-# one by one. A piece below SILENCE_DB (RMS, dBFS) is not decoded.
+# one by one. Quiet pieces are checked for energy variation before decoding.
 PIECE_SECONDS, PIECE_MIN_SECONDS, SILENCE_DB = 40., 25., -65.
 RATES = (1000, 768000)
 
@@ -92,6 +92,27 @@ def loud(wave, floor_db=SILENCE_DB):
     return rms > 0 and 20 * np.log10(rms) >= floor_db
 
 
+def _prepare_piece(wave, rate):
+    """Keep ordinary audio unchanged. Rescue quiet, varying speech before native RMS normalization."""
+    if loud(wave):
+        return wave
+    # Require at least two 20 ms frames 6 dB above the piece RMS. This rejects
+    # stationary hiss, DC and isolated clicks without boosting the noise floor.
+    width = max(1, rate // 50)
+    frames = len(wave) // width
+    if frames < 2:
+        return None
+    power = np.square(wave, dtype=np.float64)
+    mean = power.mean()
+    if mean < 1e-9:  # -90 dBFS, near the 16-bit quantization floor
+        return None
+    energy = power[:frames * width].reshape(frames, width).mean(axis=1)
+    if np.count_nonzero(energy >= 4 * mean) < 2:
+        return None
+    # 30 dB brings the piece above the native -65 dBFS normalization floor.
+    return wave * 32
+
+
 class Model:
     """A loaded model. Load once, reuse.
 
@@ -162,7 +183,8 @@ class Model:
         if not len(wave) or not np.isfinite(wave).all(): raise ValueError('miskal: empty or non-finite audio')
         if not RATES[0] <= rate <= RATES[1]: raise ValueError(f'miskal: unsupported sample rate {rate}')
         started = time.perf_counter()
-        texts = [self._decode(wave[a:b], rate) for a, b in pieces(wave, rate) if loud(wave[a:b])]
+        chunks = (_prepare_piece(wave[a:b], rate) for a, b in pieces(wave, rate))
+        texts = [self._decode(chunk, rate) for chunk in chunks if chunk is not None]
         elapsed = time.perf_counter() - started
         text = ' '.join(t for t in texts if t)
         return dict(text=text, no_speech=not text, duration_seconds=len(wave) / rate, inference_seconds=elapsed,

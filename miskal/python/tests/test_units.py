@@ -86,3 +86,23 @@ def test_live_pause_and_validation():
     assert [e['type'] for e in events] == ['partial', 'final']
     assert events[-1]['end'] == .9
     assert stream.finish() == []
+
+
+def test_quiet_piece():
+    from miskal.model import _prepare_piece
+    rate = 16000
+    rng = np.random.default_rng(7)
+    noise = rng.normal(0, 1e-4, rate).astype(np.float32)
+    for quiet in (np.zeros_like(noise), noise, np.full_like(noise, 1e-4)):
+        assert _prepare_piece(quiet, rate) is None
+    click = np.zeros_like(noise)
+    click[0] = .01
+    assert _prepare_piece(click, rate) is None
+    burst = np.zeros_like(noise)
+    burst[rate // 4:rate // 4 + 1600] = noise[:1600] * 5
+    original = burst.copy()
+    rescued = _prepare_piece(burst, rate)
+    assert rescued.dtype == np.float32 and loud(rescued)
+    assert np.array_equal(original, burst)
+    assert _prepare_piece(rescued, rate) is rescued
+    assert _prepare_piece(burst * .01, rate) is None
