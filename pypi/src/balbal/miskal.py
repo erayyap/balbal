@@ -99,6 +99,27 @@ def loud(wave, floor_db=SILENCE_DB):
     return rms > 0 and 20 * np.log10(rms) >= floor_db
 
 
+def _prepare_piece(wave, rate):
+    """Keep ordinary audio unchanged. Rescue quiet, varying speech before native RMS normalization."""
+    if loud(wave):
+        return wave
+    # Require at least two 20 ms frames 6 dB above the piece RMS. This rejects
+    # stationary hiss, DC and isolated clicks without boosting the noise floor.
+    width = max(1, rate // 50)
+    frames = len(wave) // width
+    if frames < 2:
+        return None
+    power = np.square(wave, dtype=np.float64)
+    mean = power.mean()
+    if mean < 1e-9:  # -90 dBFS, near the 16-bit quantization floor
+        return None
+    energy = power[:frames * width].reshape(frames, width).mean(axis=1)
+    if np.count_nonzero(energy >= 4 * mean) < 2:
+        return None
+    # 30 dB brings the piece above the native -65 dBFS normalization floor.
+    return wave * 32
+
+
 class MiskalModel(Model):
     """A loaded miskal model; made by balbal.load / balbal.Model for a miskal name (Model(...) returns this class for them).
 
@@ -155,7 +176,7 @@ class MiskalModel(Model):
             self._lib.lct_free_string(out)
 
     def transcribe(self, audio, sample_rate=None, *, hotwords=None, itn=True, chunk_seconds=None, overlap_seconds=None):
-        """Speech -> {'text', 'words' (empty: no word timings), 'no_speech' (the text is empty: silence below SILENCE_DB, or nothing
+        """Speech -> {'text', 'words' (empty: no word timings), 'no_speech' (the text is empty: silence, or nothing
         decoded), 'duration_seconds', 'inference_seconds', 'realtime_factor', 'model', 'runtime'}. audio: a file path or a waveform array at `sample_rate` (default 16000), as balbal.Model.transcribe.
         hotwords: not supported (ignored with a warning). chunk_seconds: longest piece (default PIECE_SECONDS)."""
         if isinstance(audio, (str, os.PathLike)):
@@ -165,7 +186,9 @@ class MiskalModel(Model):
         if hotwords: warnings.warn('balbal: miskal models do not take hotwords; ignored')
         size = float(chunk_seconds or PIECE_SECONDS)
         t0 = time.perf_counter()
-        texts = [self.text(wave[a:b]) if loud(wave[a:b]) else '' for a, b in pieces(wave, size, min(PIECE_MIN_SECONDS, size * 2 / 3))]
+        cuts = pieces(wave, size, min(PIECE_MIN_SECONDS, size * 2 / 3))
+        chunks = (_prepare_piece(wave[a:b], SAMPLE_RATE) for a, b in cuts)
+        texts = [self.text(chunk) for chunk in chunks if chunk is not None]
         elapsed = time.perf_counter() - t0
         text = ' '.join(t for t in texts if t)
         if itn and self._itn: text = self._itn[0](text)

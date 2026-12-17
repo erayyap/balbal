@@ -76,3 +76,23 @@ def test_miskal_model(miskal_model, speech):
     assert stream.finish() == [] and stream.stats['audio_seconds'] == 1
     events = list(miskal_model.transcribe_stream([wave], chunk=2., endpoint=40., max_segment=40.))
     assert ' '.join(e['text'] for e in events if e['type'] == 'final') == r['text']
+
+
+def test_quiet_piece():
+    from balbal.miskal import _prepare_piece, loud
+    rate = 16000
+    rng = np.random.default_rng(7)
+    noise = rng.normal(0, 1e-4, rate).astype(np.float32)
+    for quiet in (np.zeros_like(noise), noise, np.full_like(noise, 1e-4)):
+        assert _prepare_piece(quiet, rate) is None
+    click = np.zeros_like(noise)
+    click[0] = .01
+    assert _prepare_piece(click, rate) is None
+    burst = np.zeros_like(noise)
+    burst[rate // 4:rate // 4 + 1600] = noise[:1600] * 5
+    original = burst.copy()
+    rescued = _prepare_piece(burst, rate)
+    assert rescued.dtype == np.float32 and loud(rescued)
+    assert np.array_equal(original, burst)
+    assert _prepare_piece(rescued, rate) is rescued
+    assert _prepare_piece(burst * .01, rate) is None
