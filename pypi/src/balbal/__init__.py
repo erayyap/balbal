@@ -3,7 +3,7 @@
     import balbal
     print(balbal.transcribe('speech.wav')['text'])              # balbal-v2, downloaded from Hugging Face on first use
     model = balbal.load('balbal-v2-manas')                       # or 'manas'; reuse the loaded model
-    tiny = balbal.load('miskal-en')                              # 5.9 MB English model (miskal-en-lm: 7.7 MB), offline only
+    tiny = balbal.load('miskal-en')                              # 5.9 MB English model (miskal-en-lm: 7.7 MB)
     result = model.transcribe('call.wav', hotwords=['Eray'])     # text + per-word timestamps and confidences
     stream = model.stream()                                      # live audio: stream.accept(piece) -> partial / final events
 
@@ -13,5 +13,5 @@ from .engine import Model, load, transcribe
 from .hub import MODELS, download
 from .streaming import LiveStream
 
-__version__ = '0.7.2'
+__version__ = '0.9.0'
 __all__ = ['Model', 'LiveStream', 'load', 'transcribe', 'download', 'MODELS', '__version__']

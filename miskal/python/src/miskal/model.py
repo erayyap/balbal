@@ -104,7 +104,7 @@ class Model:
     settings    engine decoder options over the model's own, e.g. {'beam': 4} or {'preset': None} for greedy decoding
     """
 
-    def __init__(self, model=hub.DEFAULT_MODEL, threads=None, model_dir=None, model_file=None, cache_dir=None, settings=None):
+    def __init__(self, model=hub.DEFAULT_MODEL, threads=None, model_dir=None, model_file=None, cache_dir=None, settings=None, device=None):
         self._handle = None
         hub.files(model)   # raises for an unknown name before anything is downloaded
         spec = hub.MODELS[model]
@@ -112,6 +112,8 @@ class Model:
         weights = Path(model_file) if model_file is not None else folder / spec['model']
         self.name, self.threads = model, max(1, int(threads or default_threads(model)))
         options = {k: v for k, v in {**spec['options'], **(settings or {})}.items() if v is not None}
+        self.device = str(device or os.getenv('MISKAL_DEVICE') or 'cpu').lower()
+        if self.device != 'cpu': options['device'] = self.device
         options['threads'] = self.threads
         if spec['lm'] and options.get('preset'): options['lm'] = str(folder / spec['lm'])
         for path in (weights, folder / spec['tokenizer'], *([folder / spec['lm']] if 'lm' in options else [])):
@@ -125,7 +127,7 @@ class Model:
         if handle: self._lib.lct_free(handle)
 
     def __repr__(self):
-        return f'miskal.Model({self.name!r}, threads={self.threads})'
+        return f'miskal.Model({self.name!r}, device={self.device!r}, threads={self.threads})'
 
     def _decode(self, wave, rate):
         out = self._lib.lct_transcribe_pcm(self._handle, wave.ctypes.data_as(ctypes.c_void_p), len(wave), rate)
@@ -134,6 +136,21 @@ class Model:
             return ctypes.string_at(out).decode('utf-8', errors='replace').strip()
         finally:
             self._lib.lct_free_string(out)
+
+    def stream(self, sample_rate=16000, **options):
+        """Live mono audio. Times in seconds: chunk=.32, endpoint=.5, max_segment=8."""
+        from ._stream import LiveStream
+        return LiveStream(self._stream_text, sample_rate, **options)
+
+    def _stream_text(self, wave, rate):
+        return self._decode(wave, rate) if loud(wave) else ''
+
+    def transcribe_stream(self, pieces, sample_rate=16000, **options):
+        """Yield partial and final events from an iterable of PCM chunks."""
+        stream = self.stream(sample_rate, **options)
+        for piece in pieces:
+            yield from stream.accept(piece)
+        yield from stream.finish()
 
     def transcribe(self, audio, sample_rate=None):
         """Speech -> {'text', 'no_speech', 'duration_seconds', 'inference_seconds', 'realtime_factor', 'model'}.
@@ -160,7 +177,8 @@ def load(model=hub.DEFAULT_MODEL, **options):
 _loaded = {}
 
 
-def transcribe(audio, sample_rate=None, model=hub.DEFAULT_MODEL):
+def transcribe(audio, sample_rate=None, model=hub.DEFAULT_MODEL, *, device=None):
     """One-call form: the model is loaded on first use and kept."""
-    if model not in _loaded: _loaded[model] = Model(model)
-    return _loaded[model].transcribe(audio, sample_rate)
+    key = model, device or os.getenv('MISKAL_DEVICE') or 'cpu'
+    if key not in _loaded: _loaded[key] = Model(model, device=key[1])
+    return _loaded[key].transcribe(audio, sample_rate)

@@ -49,6 +49,7 @@ def model_list():
 def model_options(p):
     p.add_argument('--model', '-m', default='balbal-v2',
                    help=f'{model_list()} - short: v2, manas, zellige, calliope - a model folder or a Hugging Face repo id owner/name; default balbal-v2')
+    p.add_argument('--provider', metavar='cpu|cuda[:N]', help='acoustic model device (default BALBAL_DEVICE or cpu)')
     p.add_argument('--runtime', choices=RUNTIMES, default='fast', help='fast (custom kernels, default) or onnx (standard operators)')
     p.add_argument('--revision', default=None, help='Hugging Face revision (default: the tested one, main for other repos)')
 
@@ -121,6 +122,7 @@ def main(argv=None):
     s.add_argument('--model', '-m', action='append', default=None,
                    help='model(s) to serve (name, folder or repo id), repeatable; the first is the default (OpenAI names like whisper-1 '
                         'map to it)')
+    s.add_argument('--provider', metavar='cpu|cuda[:N]', help='acoustic model device (default BALBAL_DEVICE or cpu)')
     s.add_argument('--runtime', choices=RUNTIMES, default='fast', help='fast (custom kernels, default) or onnx (standard operators)')
     s.add_argument('--host', default=os.getenv('BALBAL_HOST', '127.0.0.1'),
                    help='bind address (default: BALBAL_HOST, else 127.0.0.1; 0.0.0.0 for all interfaces)')
@@ -135,6 +137,7 @@ def main(argv=None):
     y = sub.add_parser('wyoming', help="speech-to-text for Home Assistant over the Wyoming protocol (pip install 'balbal[wyoming]')")
     y.add_argument('--model', '-m', action='append', default=None,
                    help='model(s) to serve (name, folder or repo id), repeatable; the first is the default')
+    y.add_argument('--provider', metavar='cpu|cuda[:N]', help='acoustic model device (default BALBAL_DEVICE or cpu)')
     y.add_argument('--runtime', choices=RUNTIMES, default='fast', help='fast (custom kernels, default) or onnx (standard operators)')
     y.add_argument('--uri', default='tcp://0.0.0.0:10300', help='listen address (default tcp://0.0.0.0:10300)')
     y.add_argument('--workers', type=int, default=1, help='concurrent transcriptions; each worker loads its own model copy')
@@ -144,26 +147,30 @@ def main(argv=None):
     y.add_argument('--no-itn', action='store_true', help='keep numbers as spoken words (default: digits, for Turkish models)')
     y.add_argument('--keep-no-speech', action='store_true', help='return the text of commands without confident speech (default: empty)')
     args = p.parse_args(argv)
+    if args.command in ('run', 'download') and not is_miskal(args.model):
+        from .engine import resolve_device
+        if resolve_device(args.provider) != 'cpu': args.runtime = 'onnx'
     if args.command in ('run', 'live', 'serve'):
         if args.domain_lm is not None and not args.domain_lm.is_dir(): p.error(f'no such directory: {args.domain_lm}')
         args.settings = lm_settings(args)
     if args.command in ('run', 'live', 'download') and is_miskal(args.model):
-        if args.command == 'live': p.error(f'{args.model} is offline only (no live streaming); balbal live needs a balbal model')
+        if args.command == 'live' and (args.mode != 'segment' or args.right is not None):
+            p.error('miskal supports segment mode without --right')
         if args.command == 'run' and not args.json and args.format in ('srt', 'vtt'):
             p.error(f'{args.model} gives no word timestamps, so no subtitles: use --format txt or json')
-        if args.command == 'run' and (args.domain_lm is not None or args.domain_weight is not None or args.hotwords):
+        if args.command in ('run', 'live') and (args.domain_lm is not None or args.domain_weight is not None or args.hotwords):
             p.error(f'{args.model} takes no --domain-lm / --hotwords (KenLM decoder options of the balbal models)')
 
     if args.command == 'wyoming':
         from .wyoming_server import serve as wyoming
         wyoming(args.model or ['balbal-v2'], args.uri, max(1, args.workers), args.threads, args.runtime, args.hotwords, args.use_ha_names,
-                not args.no_itn, args.keep_no_speech)
+                not args.no_itn, args.keep_no_speech, device=args.provider)
         return
 
     if args.command == 'serve':
         from .server import serve
         serve(args.model or ['balbal-v2'], args.host, args.port, max(1, args.workers), args.threads, args.runtime, args.api_key, args.max_mb,
-              max(0, args.queue), max(0, args.max_streams), settings=args.settings)
+              max(0, args.queue), max(0, args.max_streams), settings=args.settings, device=args.provider)
         return
 
     if args.command == 'live':

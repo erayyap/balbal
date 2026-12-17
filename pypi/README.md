@@ -1,6 +1,6 @@
 # balbal
 
-Open speech recognition that runs on a CPU: Turkish models, a tiny English model (miskal-en, 5.9 MB) and experimental models for
+Open speech recognition on CPU or NVIDIA GPU with Turkish models, a tiny English model (miskal-en, 5.9 MB) and experimental models for
 Moroccan Darija and Ancient Greek.
 
 ```bash
@@ -15,6 +15,22 @@ The first run downloads the model from Hugging Face (balbal-v2: ~590 MB, once); 
 | **balbal-v2** (default) | 45.4M | Turkish | 9.46% / 18.44% | 236x real time |
 | **balbal-v2-manas** | 313.3M | Turkish, English | 8.20% / 14.89% | 123x real time |
 
+### NVIDIA GPU
+
+CPU remains the default. For v2 and Manas on Linux x86-64 with CUDA 13 and cuDNN 9, install the GPU runtime **after** balbal in a fresh environment. The two ONNX Runtime distributions share an import path. Reinstall the GPU wheel last if a package update replaces it.
+
+```bash
+python -m pip install balbal
+python -m pip install onnxruntime-gpu==1.32.0
+balbal run --model manas --provider cuda speech.wav
+```
+
+Use `balbal.load("v2", device="cuda:0")` or set `BALBAL_DEVICE=cuda`. This selects the standard ONNX graph (a separate download), disables TF32 and keeps beam search on CPU. Explicit CUDA requests fail if the provider cannot start. No PyTorch is needed.
+
+For `miskal-en` and `miskal-en-lm`, the Rust engine loads CUDA 12 or 13 and cuBLAS directly on Linux. Keep the matching runtime and cuBLAS libraries on the shared library path. The large encoder projections use FP32 on GPU. Attention, nonlinearities and decoding still use CPU. For small clips the transfers can cost more than the computation. GPU and CPU transcripts may differ.
+
+### Experimental models
+
 **balbal-v2e-zellige** (`--model zellige`) is an experimental Moroccan Darija (Arabic script) model, ~1.4 GB download, offline transcription only (no
 `balbal live`, no WebSocket streaming). Its weights are released under **CC BY-NC-SA 4.0: non-commercial use only**, not the balbal
 Community License 1.1 of the two models above; balbal prints a notice naming the license the first time it downloads it. It writes the
@@ -27,9 +43,13 @@ Greek without punctuation.
 **miskal-en** (`--model miskal-en`) is a tiny English model: 5.9 MB, or 7.7 MB as **miskal-en-lm** with its language model, run by
 the miskal Rust engine that ships in the wheel. Mean WER over seven English test sets (AMI, Earnings-22, GigaSpeech, SPGISpeech,
 URGENT-2024, Monsoon, VoxPopuli): 11.34% (miskal-en), 10.67% (miskal-en-lm, 40x real time on one CPU thread). Apache 2.0. It writes
-lowercase words without punctuation, offline only: no per-word timestamps (so no srt / vtt), no `balbal live`, no hotwords.
+lowercase words without punctuation. Live transcription works with `model.stream()`, `model.transcribe_stream()`,
+`balbal live` and WebSocket `/v1/stream` in segment mode. Miskal re-decodes the current segment every 0.32 s
+and closes it after 0.5 s of quiet or at 8 s. A forced cut can split a word. No window mode, lookahead setting,
+hotwords or per-word timestamps (so no srt / vtt).
 
 ```bash
+balbal live --model miskal-en                # microphone
 balbal run --model miskal-en speech.wav       # 5.9 MB download
 balbal run --model miskal-en-lm speech.wav    # 7.7 MB, more accurate
 ```

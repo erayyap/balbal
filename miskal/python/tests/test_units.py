@@ -54,3 +54,35 @@ def test_registry_and_engine(tmp_path):
     assert engine_version().count('.') == 2
     for f in hub.files('miskal-en'): (tmp_path / f).write_bytes(b'not a model')
     with pytest.raises(ValueError, match='LCT2'): miskal.load('miskal-en', model_dir=tmp_path)
+
+
+def test_live_boundaries():
+    def decode(wave, rate):
+        assert rate == 8000
+        return str(len(wave)) if np.any(wave) else ''
+
+    audio = np.r_[np.full(3200, 16384), np.zeros(1600), np.full(4111, 16384)].astype('<i2')
+    def feed(n):
+        stream = miskal.LiveStream(decode, 8000, chunk=.2, endpoint=.2, max_segment=.5)
+        events = []
+        for i in range(0, len(audio), n):
+            events.extend(stream.accept(audio[i:i+n].tobytes()))
+        events.extend(stream.finish())
+        assert stream.transcript() == '4000 4000 911'
+        assert events[-1]['end'] == len(audio) / 8000
+        assert stream.finish() == []
+        return events
+    assert feed(79) == feed(len(audio))
+
+
+def test_live_pause_and_validation():
+    stream = miskal.LiveStream(lambda wave, rate: 'hello' if wave.any() else '')
+    assert stream.accept([]) == []
+    for bad in ([np.nan], [[1.]], b'x'):
+        with pytest.raises(ValueError): stream.accept(bad)
+    for options in (dict(chunk=0), dict(endpoint=-1), dict(max_segment=np.inf), dict(sample_rate=0)):
+        with pytest.raises(ValueError): miskal.LiveStream(None, **options)
+    events = stream.accept(np.r_[np.ones(6400), np.zeros(16000)])
+    assert [e['type'] for e in events] == ['partial', 'final']
+    assert events[-1]['end'] == .9
+    assert stream.finish() == []

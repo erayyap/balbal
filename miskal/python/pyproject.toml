@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "miskal"
-version = "0.1.1"
-description = "Tiny English speech recognition on CPU: a 5.9 MB model and a Rust engine; pip install, then miskal run speech.wav."
+version = "0.3.0"
+description = "Tiny English speech recognition on CPU and optional NVIDIA GPU: a 5.9 MB model and a Rust engine; pip install, then miskal run speech.wav."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -34,7 +34,7 @@ Model = "https://huggingface.co/freyavoice/miskal-en"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
-packages = ["miskal", "miskal._native"]
+packages = ["miskal", "miskal._stream", "miskal._native"]
 include-package-data = false
 
 [tool.setuptools.package-data]

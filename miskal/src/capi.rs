@@ -93,7 +93,7 @@ fn load_json(mp: &str, sp: &str, options: &str) -> Result<LctHandle, String> {
     use crate::lmdec::LmOpts;
     let o: serde_json::Value = if options.trim().is_empty() { serde_json::json!({}) } else { serde_json::from_str(options).map_err(|e| format!("options: {e}"))? };
     let obj = o.as_object().ok_or("options: not a JSON object")?;
-    const KEYS: [&str; 13] = ["lm", "preset", "beam", "blank_bias", "ctc_weight", "lm_weight", "ins_bonus", "loops", "offsets", "rms_db", "threads", "kernel", "tight"];
+    const KEYS: [&str; 14] = ["device", "lm", "preset", "beam", "blank_bias", "ctc_weight", "lm_weight", "ins_bonus", "loops", "offsets", "rms_db", "threads", "kernel", "tight"];
     if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(format!("options: unknown key {k:?}"));
     }
@@ -121,6 +121,17 @@ fn load_json(mp: &str, sp: &str, options: &str) -> Result<LctHandle, String> {
     crate::kernels::set_tight(obj.get("tight").and_then(|v| v.as_bool()).unwrap_or(false));
     let mut model = Model::load_with(mp, kernel, false)?;
     model.fb_skip = if kernel == Kernel::Int8 { 1e-4 } else { 0.0 };
+    if let Some(device) = text("device")?.filter(|d| d != "cpu") {
+        let index = match device.as_str() {
+            "cuda" => 0,
+            s => s.strip_prefix("cuda:").and_then(|i| i.parse::<i32>().ok()).filter(|&i| i >= 0)
+                .ok_or("expected cpu, cuda or cuda:N")?,
+        };
+        #[cfg(target_os = "linux")]
+        crate::cuda::enable(&mut model, index)?;
+        #[cfg(not(target_os = "linux"))]
+        return Err(format!("CUDA device {index} requires Linux"));
+    }
     if let Some(p) = text("lm")? {
         let lm = crate::tlm::Tlm::read(&p, kernel)?;
         if lm.cfg.vocab != model.cfg.vocab_size {
@@ -218,6 +229,15 @@ pub unsafe extern "C" fn lct_load_json(model_path: *const c_char, spm_path: *con
     }
 }
 
+fn finish(h: &LctHandle, ids: &[usize]) -> *mut c_char {
+    #[cfg(target_os = "linux")]
+    if let Some(err) = h.model.head.gpu.as_ref().and_then(|g| g.error()) {
+        set_error(&err);
+        return std::ptr::null_mut();
+    }
+    to_c(h.spm.decode(ids))
+}
+
 /// Transcribe mono float samples in [-1, 1] at sample_rate (resampled to the model rate if needed). NULL on error.
 #[no_mangle]
 pub unsafe extern "C" fn lct_transcribe_pcm(h: *const LctHandle, samples: *const f32, n: usize, sample_rate: u32) -> *mut c_char {
@@ -232,7 +252,7 @@ pub unsafe extern "C" fn lct_transcribe_pcm(h: *const LctHandle, samples: *const
     } else {
         decode_ids(&h.model, &crate::wav::resample(x, sample_rate as usize, sr), &h.opts, None)
     };
-    to_c(h.spm.decode(&ids))
+    finish(h, &ids)
 }
 
 /// Transcribe a WAV file (PCM 8/16/24/32-bit or float, any channel count, any rate). NULL on error.
@@ -244,7 +264,7 @@ pub unsafe extern "C" fn lct_transcribe_file(h: *const LctHandle, wav_path: *con
     let Some(p) = cstr(wav_path) else { return std::ptr::null_mut() };
     let h = &*h;
     match crate::decode_file(&h.model, p, &h.opts) {
-        Ok((ids, _)) => to_c(h.spm.decode(&ids)),
+        Ok((ids, _)) => finish(h, &ids),
         Err(e) => {
             eprintln!("lct_transcribe_file: {e}");
             set_error(&format!("lct_transcribe_file: {e}"));

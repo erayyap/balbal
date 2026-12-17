@@ -101,7 +101,7 @@ def choose(pool, name=None, language=None):
 
 
 def serve(models, uri='tcp://0.0.0.0:10300', workers=1, threads=None, runtime='fast', hotwords=None, use_ha_names=False, itn=True,
-          keep_no_speech=False):
+          keep_no_speech=False, device=None):
     try:
         from wyoming.server import AsyncServer
     except ImportError:
@@ -109,7 +109,7 @@ def serve(models, uri='tcp://0.0.0.0:10300', workers=1, threads=None, runtime='f
     sources = [str(m) for m in models] or ['balbal-v2']
     threads = threads or max(1, default_threads() // workers)
     print(f'balbal: loading {", ".join(sources)} ({workers} worker(s) x {threads} thread(s), {runtime} runtime)', file=sys.stderr, flush=True)
-    pool = Pool(sources, workers, threads, runtime, backlog=64)
+    pool = Pool(sources, workers, threads, runtime, backlog=64, device=device)
     hotwords = [w.strip() for w in (hotwords or '').split(',') if w.strip()]
     info = info_event({m: pool.loaded[m].languages for m in pool.models})
     handler = partial(handler_class(), pool, info, hotwords, use_ha_names, itn, keep_no_speech)

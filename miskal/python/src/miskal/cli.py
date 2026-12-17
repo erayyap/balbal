@@ -13,7 +13,7 @@ import sys
 from . import __version__, hub, pics
 from .model import Model, engine_version
 
-COMMANDS = ('run', 'download', 'models', 'pics-encode', 'pics-decode')
+COMMANDS = ('run', 'live', 'download', 'models', 'pics-encode', 'pics-decode')
 AUDIO_SUFFIXES = {'.wav', '.wave', '.flac', '.ogg', '.oga', '.opus', '.mp3', '.m4a', '.aac', '.wma', '.amr', '.3gp', '.webm', '.mp4',
                   '.mkv', '.mov', '.avi'}
 
@@ -36,7 +36,7 @@ def run(args):
     targets = {f: args.output_dir / rel.with_suffix(suffix) for f, rel in files} if args.output_dir else {}
     if len(set(targets.values())) != len(targets):
         print('miskal: two inputs would write the same output file', file=sys.stderr); return 2
-    model, status = Model(args.model, threads=args.threads, model_dir=args.model_dir), 0
+    model, status = Model(args.model, threads=args.threads, device=args.provider, model_dir=args.model_dir), 0
     for path, _ in files:
         try:
             result = model.transcribe(path)
@@ -59,12 +59,16 @@ def parser():
     sub = p.add_subparsers(dest='command', required=True)
     r = sub.add_parser('run', help='transcribe audio files')
     r.add_argument('audio', type=Path, nargs='+', help='files or folders: WAV; other formats (MP3, FLAC, video, ...) through FFmpeg')
+    r.add_argument('--provider', metavar='cpu|cuda[:N]', help='encoder device (CUDA requires Linux)')
     r.add_argument('--threads', '-t', type=int, default=None, help='engine threads (default: MISKAL_THREADS, else 3; miskal-en-lm: 1)')
     r.add_argument('--model-dir', type=Path, default=None, help='a local folder with the model files instead of the download')
     r.add_argument('--json', action='store_true', help='one JSON line per file (text, timings)')
     r.add_argument('--output-dir', '-o', type=Path, default=None, help='write one file per input here (folder structure kept)')
     d = sub.add_parser('download', help='download the model files without transcribing')
-    for s in (r, d):
+    live = sub.add_parser('live', help='read mono signed 16-bit little-endian PCM from stdin and print JSON events')
+    live.add_argument('--sample-rate', type=int, default=16000)
+    live.add_argument('--provider', metavar='cpu|cuda[:N]', help='encoder device (CUDA requires Linux)')
+    for s in (r, d, live):
         s.add_argument('--model', '-m', choices=tuple(hub.MODELS), default=hub.DEFAULT_MODEL,
                        help=f'miskal-en (5.9 MB) or miskal-en-lm (7.7 MB, more accurate); default {hub.DEFAULT_MODEL}')
     sub.add_parser('models', help='list the models and the engine version')
@@ -82,6 +86,11 @@ def main(argv=None):
     if argv and argv[0] not in COMMANDS and not argv[0].startswith('-'): argv.insert(0, 'run')
     args = parser().parse_args(argv)
     try:
+        if args.command == 'live':
+            pieces = iter(lambda: sys.stdin.buffer.read(640), b'')
+            for event in Model(args.model, device=args.provider).transcribe_stream(pieces, args.sample_rate):
+                print(json.dumps(event), flush=True)
+            return 0
         if args.command == 'run':
             missing = [str(f) for f in args.audio if not f.exists()]
             if missing: print('miskal: no such file: ' + ', '.join(missing), file=sys.stderr); return 2
