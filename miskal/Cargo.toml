@@ -22,3 +22,6 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 [[bin]]
 name = "lct"
 path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"

@@ -272,7 +272,7 @@ impl Tlm {
                 f => return Err(format!("{name}: unknown format {f:?}")),
             };
             n_params += n;
-            let mut l = Linear { n: n_out, k, w: WData::Codes { fmt, codes, scales, gs }, b: None, packed: None };
+            let mut l = Linear { n: n_out, k, w: WData::Codes { fmt, codes, scales, gs }, b: None, packed: None, #[cfg(target_os = "linux")] gpu: None };
             if kernel != Kernel::Ref {
                 l.pack();
                 if let Some(p) = l.packed.as_mut() {

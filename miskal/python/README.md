@@ -1,7 +1,6 @@
 # miskal
 
-Tiny speech recognition that runs on the CPU: a 5.9 MB English model and a Rust engine. No GPU, no PyTorch, no ONNX Runtime;
-the only dependency is NumPy.
+Tiny English speech recognition with a 5.9 MB model and a Rust engine. The default CPU path needs only NumPy. Neither PyTorch nor ONNX Runtime is required.
 
 ```bash
 pip install miskal
@@ -9,6 +8,10 @@ miskal run speech.wav
 ```
 
 The first run downloads the model (5.9 MB, once) from [freyavoice/miskal-en](https://huggingface.co/freyavoice/miskal-en).
+
+### Optional NVIDIA GPU on Linux
+
+Install CUDA 12 or 13 with matching cuBLAS on the shared library path. Use `miskal run --provider cuda speech.wav`, `miskal.load(device="cuda:0")` or set `MISKAL_DEVICE=cuda`. CUDA requests fail if the runtime cannot load. The Rust engine keeps FP32 projection weights on GPU and reuses input and output buffers. Attention, nonlinearities and decoding stay on CPU. Transfers can make this slower than CPU, especially for short clips. FP32 projections can produce different transcripts from the default int8 CPU kernels.
 
 The name comes from the *miskal*, an old unit for weighing gold and pearls: small, but worth something.
 

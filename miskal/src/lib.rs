@@ -2,6 +2,8 @@
 pub mod attn;
 pub mod capi;
 pub mod config;
+#[cfg(target_os = "linux")]
+mod cuda;
 pub mod kernels;
 pub mod lct2;
 pub mod linear;

@@ -497,6 +497,7 @@ impl<'a> Ctx<'a> {
         let mut merged: Vec<(u64, f64)> = Vec::with_capacity(beam * k_exp);
         let mut scr = Vec::new();
         let mut nodes: Vec<u32> = Vec::new();
+        let mut cells = Vec::new();
         let t_max = t_lens.iter().copied().max().unwrap_or(0);
         for t in 0..t_max {
             nodes.clear();
@@ -514,7 +515,7 @@ impl<'a> Ctx<'a> {
                 self.ensure_lp(XLM, &nodes);
             }
             self.ensure_pp(&nodes);
-            let mut cells: Vec<(&[f32], u32)> = Vec::new();
+            cells.clear();
             for (o, b) in beams.iter().enumerate() {
                 if t < t_lens[o] {
                     for &(n, _) in b {
@@ -523,7 +524,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             self.joint_rows(&cells, &mut h, &mut lg);
-            drop(cells);
+
             let mut ri = 0;
             for o in 0..n_off {
                 if t >= t_lens[o] {
@@ -560,6 +561,12 @@ impl<'a> Ctx<'a> {
                                 None => NEW_KEY | ((node as u64) << 32) | tok as u64,
                             }
                         };
+                        // A beam contains distinct parents and topk emits each token once.
+                        // Only an existing child can also be reached via a blank.
+                        if nn & NEW_KEY != 0 {
+                            merged.push((nn, ns));
+                            continue;
+                        }
                         match merged.iter_mut().find(|e| e.0 == nn) {
                             None => merged.push((nn, ns)),
                             Some(e) => {
@@ -1034,10 +1041,10 @@ fn ctc_columns(m: &Model, enc: &[f32], t: usize, col: &[u32], nc: usize) -> Vec<
         m.head.forward(&enc[t0 * d..(t0 + n) * d], n, &mut lg[..n * v1]);
         for i in 0..n {
             let row = &mut lg[i * v1..(i + 1) * v1];
-            crate::ops::log_softmax(row);
+            let norm = crate::ops::log_normalizer(row);
             let o = &mut out[(t0 + i) * nc..(t0 + i + 1) * nc];
             for &(k, c) in &used {
-                o[c] = row[k];
+                o[c] = row[k] - norm;
             }
         }
         t0 += n;
@@ -1075,8 +1082,11 @@ pub fn decode(m: &Model, xlm: Option<&Tlm>, wave: &[f32], o: &LmOpts) -> Vec<usi
     // each (single-threaded GEMMs); otherwise one after another with the GEMMs on the thread pool
     let nth = off_threads(o.offsets.len());
     let mut offs: Vec<Off> = crate::pool::par_map(&o.offsets, nth, |&pad| {
-        let (enc, t) = {
-            let mut wp = vec![0f32; pad];
+        let (enc, t) = if pad == 0 {
+            m.encode(&w, o.loops, None)
+        } else {
+            let mut wp = Vec::with_capacity(pad + w.len());
+            wp.resize(pad, 0.0);
             wp.extend_from_slice(&w);
             m.encode(&wp, o.loops, None)
         };

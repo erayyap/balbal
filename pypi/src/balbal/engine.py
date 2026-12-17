@@ -104,7 +104,38 @@ def ops_library():
     return HERE / '_native' / f'libbalbal_ops_{cpu_level()}.so'
 
 
-def ort_session(path, threads, custom_ops=False):
+def cuda_available():
+    """True when onnxruntime has the CUDA execution provider (pip install onnxruntime-gpu)."""
+    try:
+        import onnxruntime as ort
+        return 'CUDAExecutionProvider' in ort.get_available_providers()
+    except Exception:
+        return False
+
+
+def resolve_device(device=None):
+    """'cpu' | 'cuda' | 'cuda:N' from device= / BALBAL_DEVICE (default cpu)."""
+    d = str(device or os.getenv('BALBAL_DEVICE') or 'cpu').strip().lower()
+    if d == 'gpu': d = 'cuda'
+    if d != 'cpu' and not (d.startswith('cuda:') and d[5:].isdigit()) and d != 'cuda':
+        raise ValueError(f"device must be 'cpu', 'cuda' or 'cuda:N', got {device!r}")
+    if d.startswith('cuda') and not cuda_available():
+        raise RuntimeError("device='cuda' needs onnxruntime-gpu (pip install 'onnxruntime-gpu[cuda,cudnn]'; it replaces onnxruntime); "
+                           "this onnxruntime has no CUDAExecutionProvider")
+    return d
+
+
+def cuda_providers(device):
+    """Execution providers for a CUDA device: FP32 math (no TF32), no exhaustive cuDNN algorithm search (lengths vary), optional memory cap
+    (BALBAL_CUDA_MEM_GB) and the CPU provider for the few shape operators."""
+    index = int(device.split(':')[1]) if ':' in device else 0
+    options = {'device_id': index, 'use_tf32': 0, 'arena_extend_strategy': 'kSameAsRequested', 'cudnn_conv1d_pad_to_nc1d': 1,
+               'cudnn_conv_algo_search': os.getenv('BALBAL_CUDNN_ALGO', 'HEURISTIC')}   # EXHAUSTIVE (ORT default) searches per new length
+    if os.getenv('BALBAL_CUDA_MEM_GB'): options['gpu_mem_limit'] = int(float(os.environ['BALBAL_CUDA_MEM_GB']) * (1 << 30))
+    return [('CUDAExecutionProvider', options), 'CPUExecutionProvider']
+
+
+def ort_session(path, threads, custom_ops=False, device='cpu'):
     import onnxruntime as ort
     o = ort.SessionOptions(); o.intra_op_num_threads = threads; o.inter_op_num_threads = 1
     o.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -115,6 +146,17 @@ def ort_session(path, threads, custom_ops=False):
             o.register_custom_ops_library(str(ops_library()))
         except Exception as error:
             raise OSError(f'custom op library {ops_library().name}: {error}') from error
+    if device != 'cpu':
+        try:
+            ort.preload_dlls()   # CUDA / cuDNN libraries from the pip packages (onnxruntime-gpu[cuda,cudnn])
+        except Exception:
+            pass
+        session = ort.InferenceSession(str(path), o, providers=cuda_providers(device))
+        if 'CUDAExecutionProvider' not in session.get_providers():
+            raise RuntimeError('the CUDA execution provider did not load (check the CUDA / cuDNN libraries: pip install '
+                               "'onnxruntime-gpu[cuda,cudnn]'); refusing to run on the CPU silently")
+        session.disable_fallback()
+        return session
     return ort.InferenceSession(str(path), o, providers=['CPUExecutionProvider'])
 
 
@@ -130,6 +172,7 @@ class Model:
                pronunciation); short: 'v2', 'manas', 'zellige', 'calliope'. 'miskal-en' and 'miskal-en-lm' (tiny English models,
                5.9 / 7.7 MB; segment streaming, no word timestamps) give a balbal.miskal.MiskalModel. Also a
                local model folder or the Hugging Face repo id ('owner/name') of a model trained on a balbal architecture
+    device     'cpu' (default), 'cuda' or 'cuda:N' for the standard ONNX graph on NVIDIA GPUs
     runtime    'fast' (default) or 'onnx' (standard operators only)
     threads    CPU threads (default: BALBAL_THREADS, else min(8, CPU count))
     model_dir  a local model folder (model.json, onnx/, lm/; same as passing the folder as model)
@@ -146,8 +189,10 @@ class Model:
             return super().__new__(MiskalModel)
         return super().__new__(cls)
 
-    def __init__(self, model='balbal-v2', runtime='fast', threads=None, model_dir=None, revision=None, cache_dir=None, settings=None):
+    def __init__(self, model='balbal-v2', runtime='fast', threads=None, model_dir=None, revision=None, cache_dir=None, settings=None, device=None):
+        self.device = resolve_device(device)
         if runtime not in RUNTIMES: raise ValueError(f'runtime must be one of {RUNTIMES}')
+        if self.device != 'cpu': runtime = 'onnx'  # fused custom operators are CPU-only
         if model_dir is not None:
             kind, family = 'local', (hub.model_name(model) if model != 'balbal-v2' else None)
             where, label = Path(model_dir), None
@@ -195,10 +240,10 @@ class Model:
 
     def _session(self, runtime):
         graph = self.model_dir / 'onnx' / ('model.onnx' if runtime == 'fast' or self.family in ONNX_ONLY else 'model-plain.onnx')
-        return ort_session(graph, self.threads, custom_ops=runtime == 'fast')
+        return ort_session(graph, self.threads, custom_ops=runtime == 'fast', device=self.device)
 
     def __repr__(self):
-        return f'balbal.Model({self.model!r}, runtime={self.runtime!r}, threads={self.threads})'
+        return f'balbal.Model({self.model!r}, runtime={self.runtime!r}, device={self.device!r}, threads={self.threads})'
 
     def forward(self, wave):
         """Mono float32 16 kHz waveform (<= 30 s) -> [frames, V + 1] log-probabilities."""
@@ -244,10 +289,10 @@ class Model:
         for _, lp, acoustic in self.windows(wave, chunk_seconds, overlap_seconds):
             pending.append(lp)
             if sum(len(p) for p in pending) < segment: continue
-            buf = np.concatenate(pending)
+            buf = pending[0] if len(pending) == 1 else np.concatenate(pending)
             cut = silence_cut(buf[-len(lp):, -1]) + len(buf) - len(lp)
             decode(buf[:cut], start); start += cut; pending = [buf[cut:]]
-        buf = np.concatenate(pending)
+        buf = pending[0] if len(pending) == 1 else np.concatenate(pending)
         if len(buf): decode(buf, start)
         return dict(text=' '.join(texts), words=words, acoustic_seconds=acoustic, decoder_seconds=decoding)
 
@@ -335,6 +380,7 @@ def load(model='balbal-v2', **kwargs):
 def transcribe(audio, sample_rate=None, *, model='balbal-v2', hotwords=None, itn=True, **kwargs):
     """One-call transcription; the model is loaded once per process (per model and options) and kept."""
     kind, where = hub.resolve(model)
+    kwargs.setdefault('device', os.getenv('BALBAL_DEVICE') or 'cpu')
     key = (kind, str(where), tuple(sorted(kwargs.items())))
     if key not in _loaded: _loaded[key] = Model(model, **kwargs)
     return _loaded[key].transcribe(audio, sample_rate, hotwords=hotwords, itn=itn)

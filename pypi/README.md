@@ -1,6 +1,6 @@
 # balbal
 
-Open speech recognition that runs on a CPU: Turkish models, a tiny English model (miskal-en, 5.9 MB) and experimental models for
+Open speech recognition on CPU or NVIDIA GPU with Turkish models, a tiny English model (miskal-en, 5.9 MB) and experimental models for
 Moroccan Darija and Ancient Greek.
 
 ```bash
@@ -14,6 +14,22 @@ The first run downloads the model from Hugging Face (balbal-v2: ~590 MB, once); 
 |---|---|---|---|---|
 | **balbal-v2** (default) | 45.4M | Turkish | 9.46% / 18.44% | 236x real time |
 | **balbal-v2-manas** | 313.3M | Turkish, English | 8.20% / 14.89% | 123x real time |
+
+### NVIDIA GPU
+
+CPU remains the default. For v2 and Manas on Linux x86-64 with CUDA 13 and cuDNN 9, install the GPU runtime **after** balbal in a fresh environment. The two ONNX Runtime distributions share an import path. Reinstall the GPU wheel last if a package update replaces it.
+
+```bash
+python -m pip install balbal
+python -m pip install onnxruntime-gpu==1.32.0
+balbal run --model manas --provider cuda speech.wav
+```
+
+Use `balbal.load("v2", device="cuda:0")` or set `BALBAL_DEVICE=cuda`. This selects the standard ONNX graph (a separate download), disables TF32 and keeps beam search on CPU. Explicit CUDA requests fail if the provider cannot start. No PyTorch is needed.
+
+For `miskal-en` and `miskal-en-lm`, the Rust engine loads CUDA 12 or 13 and cuBLAS directly on Linux. Keep the matching runtime and cuBLAS libraries on the shared library path. The large encoder projections use FP32 on GPU. Attention, nonlinearities and decoding still use CPU. For small clips the transfers can cost more than the computation. GPU and CPU transcripts may differ.
+
+### Experimental models
 
 **balbal-v2e-zellige** (`--model zellige`) is an experimental Moroccan Darija (Arabic script) model, ~1.4 GB download, offline transcription only (no
 `balbal live`, no WebSocket streaming). Its weights are released under **CC BY-NC-SA 4.0: non-commercial use only**, not the balbal

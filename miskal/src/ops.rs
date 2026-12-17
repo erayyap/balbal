@@ -315,13 +315,17 @@ pub fn softmax(x: &mut [f32]) {
     }
 }
 
-pub fn log_softmax(x: &mut [f32]) {
+pub fn log_normalizer(x: &[f32]) -> f32 {
     let m = x.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
     let mut s = 0f64;
     for v in x.iter() {
         s += ((*v - m) as f64).exp();
     }
-    let l = m + (s.ln() as f32);
+    m + s.ln() as f32
+}
+
+pub fn log_softmax(x: &mut [f32]) {
+    let l = log_normalizer(x);
     for v in x.iter_mut() {
         *v -= l;
     }

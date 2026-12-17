@@ -111,7 +111,7 @@ class MiskalModel(Model):
     runtime    ignored (one engine); the result says 'miskal'
     """
 
-    def __init__(self, model='miskal-en', runtime='fast', threads=None, model_dir=None, revision=None, cache_dir=None, settings=None):
+    def __init__(self, model='miskal-en', runtime='fast', threads=None, model_dir=None, revision=None, cache_dir=None, settings=None, device=None):
         name = hub.model_name(model)
         if name not in hub.MISKAL: raise ValueError(f'{model!r} is not a miskal model ({", ".join(hub.MISKAL)})')
         spec = hub.MISKAL[name]
@@ -127,6 +127,8 @@ class MiskalModel(Model):
         self.runtime, self.hop, self.decoder = 'miskal', None, None
         self.settings = {**spec['options'], **(settings or {})}
         options = {k: v for k, v in self.settings.items() if v is not None}
+        self.device = str(device or os.getenv('BALBAL_DEVICE') or 'cpu').lower()
+        if self.device != 'cpu': options['device'] = self.device
         options['threads'] = self.threads
         if spec.get('lm'): options['lm'] = str(self.model_dir / spec['lm'])
         lib = library()
@@ -140,7 +142,7 @@ class MiskalModel(Model):
         if handle: self._lib.lct_free(handle)
 
     def __repr__(self):
-        return f'balbal.Model({self.model!r}, runtime=\'miskal\', threads={self.threads})'
+        return f'balbal.Model({self.model!r}, runtime=\'miskal\', device={self.device!r}, threads={self.threads})'
 
     def text(self, wave):
         """Mono float32 16 kHz waveform -> the engine's text (lowercase words), one decode."""

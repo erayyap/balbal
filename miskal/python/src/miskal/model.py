@@ -104,7 +104,7 @@ class Model:
     settings    engine decoder options over the model's own, e.g. {'beam': 4} or {'preset': None} for greedy decoding
     """
 
-    def __init__(self, model=hub.DEFAULT_MODEL, threads=None, model_dir=None, model_file=None, cache_dir=None, settings=None):
+    def __init__(self, model=hub.DEFAULT_MODEL, threads=None, model_dir=None, model_file=None, cache_dir=None, settings=None, device=None):
         self._handle = None
         hub.files(model)   # raises for an unknown name before anything is downloaded
         spec = hub.MODELS[model]
@@ -112,6 +112,8 @@ class Model:
         weights = Path(model_file) if model_file is not None else folder / spec['model']
         self.name, self.threads = model, max(1, int(threads or default_threads(model)))
         options = {k: v for k, v in {**spec['options'], **(settings or {})}.items() if v is not None}
+        self.device = str(device or os.getenv('MISKAL_DEVICE') or 'cpu').lower()
+        if self.device != 'cpu': options['device'] = self.device
         options['threads'] = self.threads
         if spec['lm'] and options.get('preset'): options['lm'] = str(folder / spec['lm'])
         for path in (weights, folder / spec['tokenizer'], *([folder / spec['lm']] if 'lm' in options else [])):
@@ -125,7 +127,7 @@ class Model:
         if handle: self._lib.lct_free(handle)
 
     def __repr__(self):
-        return f'miskal.Model({self.name!r}, threads={self.threads})'
+        return f'miskal.Model({self.name!r}, device={self.device!r}, threads={self.threads})'
 
     def _decode(self, wave, rate):
         out = self._lib.lct_transcribe_pcm(self._handle, wave.ctypes.data_as(ctypes.c_void_p), len(wave), rate)
@@ -175,7 +177,8 @@ def load(model=hub.DEFAULT_MODEL, **options):
 _loaded = {}
 
 
-def transcribe(audio, sample_rate=None, model=hub.DEFAULT_MODEL):
+def transcribe(audio, sample_rate=None, model=hub.DEFAULT_MODEL, *, device=None):
     """One-call form: the model is loaded on first use and kept."""
-    if model not in _loaded: _loaded[model] = Model(model)
-    return _loaded[model].transcribe(audio, sample_rate)
+    key = model, device or os.getenv('MISKAL_DEVICE') or 'cpu'
+    if key not in _loaded: _loaded[key] = Model(model, device=key[1])
+    return _loaded[key].transcribe(audio, sample_rate)

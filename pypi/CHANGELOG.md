@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Add optional CUDA inference for v2, Manas and Miskal. Reduce copies in CTC preparation and skip redundant Miskal beam lookups.
+
 ## 0.8.0
 
 - Stream miskal-en and miskal-en-lm in segment mode from Python, `balbal live` or the WebSocket API.
