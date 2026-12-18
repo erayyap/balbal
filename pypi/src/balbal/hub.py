@@ -29,11 +29,11 @@ ALIASES = {'v2': 'balbal-v2', 'balbal': 'balbal-v2', 'manas': 'balbal-v2-manas',
 # miskal: tiny models on the miskal Rust engine (balbal.miskal). Files of each model in its repo, its languages and the decoder options
 # behind its reported scores (lct_load_json options; settings= / --preset in the CLI of miskal/).
 MISKAL_REPOS = {'en': 'freyavoice/miskal-en'}
-MISKAL_REVISIONS = {'en': '44eed05c0b7c4917732d62558785f8f7bef21139'}
+MISKAL_REVISIONS = {'en': '498b3147c4750e775a09d7de59778cbc600a9b82'}
 MISKAL = {
-    'miskal-en': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm=None, languages=['en'], size='5.9 MB',
+    'miskal-en': dict(repo='en', model='miskal-en.fry', tokenizer='spm-en-1024-v1.model', lm=None, languages=['en'], size='5.9 MB',
                       options=dict(preset='tr', blank_bias=-0.5, ctc_weight=0.5)),
-    'miskal-en-lm': dict(repo='en', model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm='miskal-en-lm.tlm', languages=['en'],
+    'miskal-en-lm': dict(repo='en', model='miskal-en.fry', tokenizer='spm-en-1024-v1.model', lm='miskal-en-lm.tlm', languages=['en'],
                          size='7.7 MB', options=dict(preset='en')),
 }
 REPOS = {'balbal-v2': 'erayyapagci/balbal-v2', 'balbal-v2-manas': 'erayyapagci/balbal-v2-manas',
@@ -164,10 +164,15 @@ def download_miskal(name, revision=None, cache_dir=None, quiet=False) -> Path:
     files = miskal_files(name)
     local = cache_root(cache_dir) / name / revision
     pinned = len(revision) == 40 and all(c in '0123456789abcdef' for c in revision)
-    if pinned and all((local / f).is_file() for f in files): return local
-    if not quiet and not all((local / f).is_file() for f in files):
+    # Older snapshots have the same weights under the .lct2 name.
+    weights = [files[0]]
+    if revision != MISKAL_REVISIONS[MISKAL[name]['repo']]:
+        weights.append(str(Path(files[0]).with_suffix('.lct2')))
+    complete = any((local / w).is_file() for w in weights) and all((local / f).is_file() for f in files[1:])
+    if pinned and complete: return local
+    if not quiet and not complete:
         print(f'balbal: downloading {name} ({MISKAL[name]["size"]}, once) from huggingface.co/{repo} to {local}', file=sys.stderr, flush=True)
-    path = Path(snapshot_download(repo_id=repo, revision=revision, allow_patterns=files, local_dir=local))
+    path = Path(snapshot_download(repo_id=repo, revision=revision, allow_patterns=weights + files[1:], local_dir=local))
     count_download(repo)
     return path
 

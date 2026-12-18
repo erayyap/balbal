@@ -153,7 +153,10 @@ class MiskalModel(Model):
         options['threads'] = self.threads
         if spec.get('lm'): options['lm'] = str(self.model_dir / spec['lm'])
         lib = library()
-        self._handle = lib.lct_load_json(str(self.model_dir / spec['model']).encode(), str(self.model_dir / spec['tokenizer']).encode(),
+        weights = self.model_dir / spec['model']
+        if not weights.is_file() and weights.with_suffix('.lct2').is_file():
+            weights = weights.with_suffix('.lct2')
+        self._handle = lib.lct_load_json(str(weights).encode(), str(self.model_dir / spec['tokenizer']).encode(),
                                          json.dumps(options).encode())
         if not self._handle: raise ValueError(f'miskal: {lib.lct_last_error().decode(errors="replace")}')
         self._lib = lib

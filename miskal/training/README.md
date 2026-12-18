@@ -31,9 +31,9 @@ Keep clips short and group similar durations to limit padding and RNN-T memory u
 
 ```bash
 python -m training.train train.jsonl en.model runs/en --epochs 10 --batch-size 4
-python -m training.export_v2 --ckpt runs/en/acoustic.pt --out runs/en/model.lct2 --pack3 --check
+python -m training.export_v2 --ckpt runs/en/acoustic.pt --out runs/en/model.fry --pack3 --check
 python -m training.train train.jsonl en.model runs/en --lm --epochs 10
-lct transcribe runs/en/model.lct2 en.model speech.wav --preset en --lm runs/en/model.tlm
+lct transcribe runs/en/model.fry en.model speech.wav --preset en --lm runs/en/model.tlm
 ```
 
 The acoustic trainer samples two to eight passes through the shared Conformer core.

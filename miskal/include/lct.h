@@ -1,4 +1,4 @@
-/* lct-engine C API: loopctc v2 (.lct2) speech recognition on the CPU. Link with -llct_engine (liblct_engine.so / .a). */
+/* lct-engine C API: loopctc v2 (.fry) speech recognition on the CPU. Link with -llct_engine (liblct_engine.so / .a). */
 #ifndef LCT_H
 #define LCT_H
 #include <stddef.h>

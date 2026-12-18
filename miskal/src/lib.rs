@@ -1,4 +1,4 @@
-//! lct-engine: standalone CPU inference for loopctc v2 `.lct2` models (log-mel -> looped Conformer -> RNN-T / CTC -> text).
+//! lct-engine: standalone CPU inference for loopctc v2 `.fry` models (log-mel -> looped Conformer -> RNN-T / CTC -> text).
 pub mod attn;
 pub mod capi;
 pub mod config;
