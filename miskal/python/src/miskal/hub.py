@@ -7,18 +7,19 @@ import tempfile
 import urllib.request
 
 REPO = 'freyavoice/miskal-en'
-REVISION = '44eed05c0b7c4917732d62558785f8f7bef21139'
+REVISION = '498b3147c4750e775a09d7de59778cbc600a9b82'
+_LEGACY_REVISION = '44eed05c0b7c4917732d62558785f8f7bef21139'
 SHA256 = {
-    'miskal-en.lct2': '4e33219daf775b16fc2ea7decd5d8c689e833d67d9ad525382e9876e75b1030e',
+    'miskal-en.fry': '4e33219daf775b16fc2ea7decd5d8c689e833d67d9ad525382e9876e75b1030e',
     'miskal-en-lm.tlm': 'f1fb40d83faffa30197b8da262674967e274bce09cd88d2cea32729e2ae0053f',
     'spm-en-1024-v1.model': '277660be595c3c99abecbcc7b5375507920cf76a6a6d7f765389cd3331f74d4f',
 }
 # Decoder options of each model are the settings behind its reported scores (lct_load_json of the engine). threads: the default; the
 # LM decode spends several cores for little speed above one.
 MODELS = {
-    'miskal-en': dict(model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm=None, size='5.9 MB', threads=3,
+    'miskal-en': dict(model='miskal-en.fry', tokenizer='spm-en-1024-v1.model', lm=None, size='5.9 MB', threads=3,
                       options=dict(preset='tr', blank_bias=-0.5, ctc_weight=0.5)),
-    'miskal-en-lm': dict(model='miskal-en.lct2', tokenizer='spm-en-1024-v1.model', lm='miskal-en-lm.tlm', size='7.7 MB', threads=1,
+    'miskal-en-lm': dict(model='miskal-en.fry', tokenizer='spm-en-1024-v1.model', lm='miskal-en-lm.tlm', size='7.7 MB', threads=1,
                          options=dict(preset='en')),
 }
 DEFAULT_MODEL = 'miskal-en'
@@ -58,6 +59,21 @@ def download(model=DEFAULT_MODEL, cache_dir=None, quiet=False):
     """Local folder with the model's files; missing or damaged ones are downloaded."""
     folder = cache_root(cache_dir) / REVISION
     missing = [f for f in files(model) if not (folder / f).is_file() or sha256(folder / f) != SHA256[f]]
+    # Reuse verified v1 files offline without sharing writable files between revisions.
+    legacy = folder.parent / _LEGACY_REVISION
+    for name in missing.copy():
+        source = legacy / name.replace('.fry', '.lct2')
+        if not source.is_file(): continue
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != SHA256[name]: continue
+        folder.mkdir(parents=True, exist_ok=True)
+        handle, temporary = tempfile.mkstemp(dir=folder, suffix='.part')
+        try:
+            with os.fdopen(handle, 'wb') as out: out.write(data)
+            os.replace(temporary, folder / name)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        missing.remove(name)
     if missing and not quiet:
         print(f'miskal: downloading {model} ({MODELS[model]["size"]}, once) from huggingface.co/{REPO} to {folder}', file=sys.stderr,
               flush=True)

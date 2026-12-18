@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include "lct.h"
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "usage: %s MODEL.lct2 SPM.model WAV...\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s MODEL.fry SPM.model WAV...\n", argv[0]); return 2; }
     LctHandle *h = lct_load(argv[1], argv[2], 0, 0, 0);
     if (!h) return 1;
     for (int i = 3; i < argc; i++) {

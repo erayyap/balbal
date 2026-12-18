@@ -1,4 +1,4 @@
-//! `.lct2` reader: entropy-coded quantized codes (rANS via constriction, or zstd) + fp16 scales + fp16 small tensors.
+//! `.fry` reader: entropy-coded quantized codes (rANS via constriction, or zstd) + fp16 scales + fp16 small tensors.
 //! Layout (see stt/loopctc_v2/export_v2.py): b'LCT2' | u8 header codec (0 raw json, 1 zstd) | u32 header length | header | payload.
 //! Also reads LCT3, the lossless repack of stt/loopctc_v2/pack3.py: same tensors, the fp16 scales of all quantized tensors
 //! in one byte-plane zstd stream (tensor soff/slen index the decoded stream), small tensors likewise, built-in LM as TLM2.
@@ -320,15 +320,15 @@ fn jshape(v: &serde_json::Value) -> Result<Vec<usize>, String> {
         .collect()
 }
 
-/// Open a `.lct2` file: reads the header and the small tensors; quantized tensors are read from the file when taken.
+/// Open a `.fry` file: reads the header and the small tensors; quantized tensors are read from the file when taken.
 pub fn read(path: &str) -> Result<Lct2, String> {
     let err = |e: std::io::Error| format!("{path}: {e}");
     let mut f = std::fs::File::open(path).map_err(err)?;
     let file_len = f.metadata().map_err(err)?.len() as usize;
     let mut head = [0u8; 9];
-    f.read_exact(&mut head).map_err(|_| format!("{path}: not an LCT2 file"))?;
+    f.read_exact(&mut head).map_err(|_| format!("{path}: expected a Freya model with an LCT2 or LCT3 header"))?;
     if &head[..4] != b"LCT2" && &head[..4] != b"LCT3" {
-        return Err(format!("{path}: not an LCT2 file"));
+        return Err(format!("{path}: expected a Freya model with an LCT2 or LCT3 header"));
     }
     let hlen = u32::from_le_bytes([head[5], head[6], head[7], head[8]]) as usize;
     if 9 + hlen > file_len {
@@ -356,10 +356,10 @@ pub fn trim_heap() {
     }
 }
 
-/// Parse a `.lct2` held in memory.
+/// Parse a `.fry` held in memory.
 pub fn parse(blob: &[u8]) -> Result<Lct2, String> {
     if blob.len() < 9 || (&blob[..4] != b"LCT2" && &blob[..4] != b"LCT3") {
-        return Err("not an LCT2 file".into());
+        return Err("expected a Freya model with an LCT2 or LCT3 header".into());
     }
     let hlen = u32::from_le_bytes([blob[5], blob[6], blob[7], blob[8]]) as usize;
     let hb = blob.get(9..9 + hlen).ok_or("truncated header")?;

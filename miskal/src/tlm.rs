@@ -1,6 +1,6 @@
 //! Ternary Transformer LM (`TLM1`, stt/loopctc_v2/lm.py TernaryTransformerLM): BitNet-b1.58 blocks (pre-norm, GQA, interleaved
 //! RoPE, SubLN before o_proj / down_proj, gated ReLU^2 FFN), tied int4 g64 embedding / output head, no biases.
-//! Used two ways: inside a factorized transducer (`.lct2` with `vocab_lm`) and as an external shallow-fusion LM (`.tlm`).
+//! Used two ways: inside a factorized transducer (`.fry` with `vocab_lm`) and as an external shallow-fusion LM (`.tlm`).
 //! Decoding keeps one KV entry per prefix-trie node; a step attends over the node's ancestors (same maths as `_eval_step_batch`).
 use crate::lct2::{f16_to_f32, Fmt};
 use crate::linear::{Linear, WData};
@@ -200,7 +200,7 @@ impl Tlm {
         Self::parse(&b, kernel)
     }
 
-    /// Parse a TLM1 or TLM2 blob (a `.tlm` file or the `vocab_lm` payload of a `.lct2`).
+    /// Parse a TLM1 or TLM2 blob (a `.tlm` file or the `vocab_lm` payload of a `.fry`).
     pub fn parse(blob: &[u8], kernel: Kernel) -> Result<Tlm, String> {
         if blob.len() >= 4 && &blob[..4] == b"TLM2" {
             return Self::parse(&crate::lct2::tlm2_to_tlm1(blob)?, kernel);

@@ -96,7 +96,7 @@ path = miskal.load_from_images(['part0.png', 'part1.png', 'part2.png'])   # path
 model = miskal.load(model_file=path)
 ```
 
-`miskal pics-encode model.lct2 -n 3 -o pics/` writes such pictures.
+`miskal pics-encode model.fry -n 3 -o pics/` writes such pictures.
 
 ## Source and license
 

@@ -32,7 +32,7 @@ def main():
         run = [sys.executable, "-m", "training.train", inputs, args.tokenizer, out, "--device", "cpu"]
         subprocess.run(run, check=True)
         subprocess.run(run + ["--lm"], check=True)
-        path = out / "model.lct2"
+        path = out / "model.fry"
         subprocess.run(
             [
                 sys.executable,

@@ -120,7 +120,7 @@ class Model:
     threads     engine threads (default: MISKAL_THREADS, else 3 for miskal-en and 1 for miskal-en-lm); process-wide, the last loaded
                 model's setting holds
     model_dir   a folder holding the model's files, instead of the download
-    model_file  a .lct2 weights file to use instead of the downloaded one (for example one rebuilt by load_from_images)
+    model_file  a .fry or legacy .lct2 weights file to use instead of the downloaded one (for example one rebuilt by load_from_images)
     cache_dir   where downloads go (default: MISKAL_HOME, else ~/.cache/miskal)
     settings    engine decoder options over the model's own, e.g. {'beam': 4} or {'preset': None} for greedy decoding
     """
@@ -131,6 +131,8 @@ class Model:
         spec = hub.MODELS[model]
         folder = Path(model_dir) if model_dir is not None else hub.download(model, cache_dir=cache_dir)
         weights = Path(model_file) if model_file is not None else folder / spec['model']
+        if model_file is None and not weights.is_file() and weights.with_suffix('.lct2').is_file():
+            weights = weights.with_suffix('.lct2')
         self.name, self.threads = model, max(1, int(threads or default_threads(model)))
         options = {k: v for k, v in {**spec['options'], **(settings or {})}.items() if v is not None}
         self.device = str(device or os.getenv('MISKAL_DEVICE') or 'cpu').lower()
