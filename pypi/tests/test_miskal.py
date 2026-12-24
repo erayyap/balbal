@@ -12,8 +12,8 @@ from balbal.engine import Model
 def test_registry():
     assert hub.resolve('miskal-en') == ('registry', 'miskal-en') == hub.resolve('erayyapagci/miskal-en') == hub.resolve('freyavoice/miskal-en')
     assert hub.resolve('miskal-en-lm') == ('registry', 'miskal-en-lm')
-    assert hub.miskal_files('miskal-en') == ['miskal-en.lct2', 'spm-en-1024-v1.model']
-    assert hub.miskal_files('miskal-en-lm') == ['miskal-en.lct2', 'spm-en-1024-v1.model', 'miskal-en-lm.tlm']
+    assert hub.miskal_files('miskal-en') == ['miskal-en.fry', 'spm-en-1024-v1.model']
+    assert hub.miskal_files('miskal-en-lm') == ['miskal-en.fry', 'spm-en-1024-v1.model', 'miskal-en-lm.tlm']
     assert hub.LICENSES['miskal-en'] == 'Apache 2.0' and set(hub.MISKAL) <= set(hub.MODELS)
     for name in hub.MISKAL:
         assert len(hub.MISKAL_REVISIONS[hub.MISKAL[name]['repo']]) == 40 and hub.MISKAL[name]['options']['preset'] in ('tr', 'en')
@@ -96,3 +96,14 @@ def test_quiet_piece():
     assert np.array_equal(original, burst)
     assert _prepare_piece(rescued, rate) is rescued
     assert _prepare_piece(burst * .01, rate) is None
+
+
+def test_miskal_v1_cache(tmp_path, monkeypatch):
+    import huggingface_hub
+    revision = '44eed05c0b7c4917732d62558785f8f7bef21139'
+    local = tmp_path / 'miskal-en' / revision
+    local.mkdir(parents=True)
+    for name in ('miskal-en.lct2', 'spm-en-1024-v1.model'):
+        (local / name).touch()
+    monkeypatch.setattr(huggingface_hub, 'snapshot_download', lambda **kw: pytest.fail('unexpected download'))
+    assert hub.download_miskal('miskal-en', revision=revision, cache_dir=tmp_path) == local

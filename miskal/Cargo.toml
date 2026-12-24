@@ -2,7 +2,7 @@
 name = "lct-engine"
 version = "0.2.1"
 edition = "2021"
-description = "Standalone CPU inference engine for loopctc v2 (.lct2) models"
+description = "Standalone CPU inference engine for loopctc v2 (.fry) models"
 
 [dependencies]
 constriction = "0.5.0"

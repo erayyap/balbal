@@ -5,17 +5,17 @@ use lct_engine::{decode_ids, model::Model, rss, spm::Spm, wav, Decoder, Opts};
 use std::io::{BufRead, Write};
 use std::time::Instant;
 
-const USAGE: &str = "lct — loopctc v2 (.lct2) CPU inference engine
+const USAGE: &str = "lct — loopctc v2 (.fry) CPU inference engine
 
 usage:
-  lct info       MODEL.lct2
-  lct transcribe MODEL.lct2 SPM.model WAV...            [opts]
-  lct manifest   MODEL.lct2 SPM.model IN.jsonl OUT.jsonl [opts] [--limit N] [--jobs N]
+  lct info       MODEL.fry
+  lct transcribe MODEL.fry SPM.model WAV...            [opts]
+  lct manifest   MODEL.fry SPM.model IN.jsonl OUT.jsonl [opts] [--limit N] [--jobs N]
                  (rows need audio_path; writes {id, hyp, ids}; --jobs N decodes N utterances at once with one model in RAM)
-  lct dump       MODEL.lct2 WAV OUTDIR                  [opts]                (intermediate tensors, for parity tests)
-  lct bench      MODEL.lct2 WAV                         [opts] [--repeat N]   (wall time + RSS)
-  lct melcheck   MODEL.lct2 IN.jsonl                                          (streaming mel == whole-signal mel, bit for bit)
-  lct entropy    MODEL.lct2                             [--loops N]           (cost of decoding entropy-coded weights on every use)
+  lct dump       MODEL.fry WAV OUTDIR                  [opts]                (intermediate tensors, for parity tests)
+  lct bench      MODEL.fry WAV                         [opts] [--repeat N]   (wall time + RSS)
+  lct melcheck   MODEL.fry IN.jsonl                                          (streaming mel == whole-signal mel, bit for bit)
+  lct entropy    MODEL.fry                             [--loops N]           (cost of decoding entropy-coded weights on every use)
 
 opts:
   --loops N          loop count (default: model's loops_eval)

@@ -48,7 +48,7 @@ def test_pieces_and_silence():
 
 def test_registry_and_engine(tmp_path):
     assert miskal.__version__ and set(hub.MODELS) == {'miskal-en', 'miskal-en-lm'}
-    assert hub.files('miskal-en') == ['miskal-en.lct2', 'spm-en-1024-v1.model']
+    assert hub.files('miskal-en') == ['miskal-en.fry', 'spm-en-1024-v1.model']
     with pytest.raises(ValueError, match='unknown model'): miskal.load('miskal-xx')
     with pytest.raises(FileNotFoundError): miskal.load('miskal-en', model_dir=tmp_path)
     assert engine_version().count('.') == 2
@@ -106,3 +106,19 @@ def test_quiet_piece():
     assert np.array_equal(original, burst)
     assert _prepare_piece(rescued, rate) is rescued
     assert _prepare_piece(burst * .01, rate) is None
+
+
+def test_v1_cache(tmp_path, monkeypatch):
+    legacy = tmp_path / hub._LEGACY_REVISION
+    legacy.mkdir()
+    for name in hub.files('miskal-en-lm'):
+        source = legacy / name.replace('.fry', '.lct2')
+        source.write_bytes(name.encode())
+        monkeypatch.setitem(hub.SHA256, name, hub.sha256(source))
+    monkeypatch.setattr(hub, 'fetch', lambda *args: pytest.fail('unexpected download'))
+    (tmp_path / hub.REVISION).mkdir()
+    (tmp_path / hub.REVISION / 'miskal-en.fry').write_bytes(b'incomplete')
+    folder = hub.download('miskal-en-lm', cache_dir=tmp_path)
+    assert (legacy / 'miskal-en.lct2').is_file()
+    for name in hub.files('miskal-en-lm'):
+        assert (folder / name).read_bytes() == name.encode()

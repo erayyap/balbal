@@ -2,11 +2,11 @@
 zstd -19 on the symbol bytes as the floor; each tensor stores whichever is smaller) + fp16 scales + fp16 small tensors.
 The reported size is the bytes of that file.
 
-  python -m training.export_v2 --ckpt RUN/final.pt --out RUN/final.lct2 [--check]
-  python -m training.export_v2 --verify FILE.lct2 [--ckpt RUN/final.pt]       # decode and compare bit-exactly with fake-quant
+  python -m training.export_v2 --ckpt RUN/final.pt --out RUN/final.fry [--check]
+  python -m training.export_v2 --verify FILE.fry [--ckpt RUN/final.pt]       # decode and compare bit-exactly with fake-quant
 
 File layout: b'LCT2' | u8 header codec (0 raw json, 1 zstd) | u32 header length | header | payload.
-read_v2 also reads LCT3, the lossless repack of pack3.py (python -m training.pack3 IN.lct2 OUT.lct2).
+read_v2 also reads LCT3, the lossless repack of pack3.py (python -m training.pack3 IN.fry OUT.fry).
 Header JSON: {config, tensors: [{name, fmt, shape, group, n, codec, K, counts, off, len, soff, slen}], small: {...}}.
 """
 

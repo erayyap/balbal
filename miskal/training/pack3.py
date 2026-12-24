@@ -1,6 +1,6 @@
 """Lossless repacking of loopctc_v2 files into smaller containers (opt-in; every decoded weight stays bit-identical).
 
-LCT3 (`.lct2` file, magic b'LCT3'): the LCT2 tensors with
+LCT3 (`.fry` file, magic b'LCT3'): the LCT2 tensors with
   - the fp16 scales of all quantized tensors in one stream, split into byte planes (low bytes, then high bytes) + zstd
   - the fp16 small tensors the same way
   - the built-in LM (factorized transducer) as TLM2
@@ -14,7 +14,7 @@ TLM2 (`.tlm` file or LCT3 vocab_lm, magic b'TLM2'): a TLM1 blob with the ternary
 Readers: export_v2.read_v2 / load_model_v2 (LCT3 -> equivalent LCT2 blob), lm.TernaryTransformerLM (TLM2 -> TLM1),
 the Rust runtime (both). Old readers reject the new magics instead of misreading them.
 
-  python -m training.pack3 IN.lct2 OUT.lct2     # LCT2 -> LCT3, then checks that every tensor decodes identically
+  python -m training.pack3 IN.fry OUT.fry     # LCT2 -> LCT3, then checks that every tensor decodes identically
   python -m training.pack3 IN.tlm OUT.tlm       # TLM1 -> TLM2, then checks the round trip byte for byte
 """
 
@@ -339,7 +339,7 @@ def main():
         from .export_v2 import read_v2
 
         with tempfile.TemporaryDirectory() as d:
-            a, b = os.path.join(d, "a.lct2"), os.path.join(d, "b.lct2")
+            a, b = os.path.join(d, "a.fry"), os.path.join(d, "b.fry")
             open(a, "wb").write(blob)
             open(b, "wb").write(out)
             ca, sa, _ = read_v2(a)

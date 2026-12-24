@@ -51,3 +51,14 @@ def test_device_selection(monkeypatch):
     assert miskal.load(device='cpu').device == 'cpu'
     with pytest.raises(ValueError, match='expected cpu'):
         miskal.load()
+
+
+def test_old_model_dir(tmp_path):
+    from shutil import copyfile
+    from miskal import hub
+    folder = hub.download('miskal-en')
+    for name in hub.files('miskal-en'):
+        copyfile(folder / name, tmp_path / name.replace('.fry', '.lct2'))
+    assert miskal.load(model_dir=tmp_path).name == 'miskal-en'
+    with pytest.raises(FileNotFoundError):
+        miskal.load(model_dir=tmp_path, model_file=tmp_path / 'missing.fry')

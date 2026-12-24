@@ -1,7 +1,7 @@
 # miskal
 
 CPU runtime for **miskal**, a family of tiny speech recognition models (Turkish and English, 6 to 8 MB). Written in Rust:
-WAV in, text out, with no Python, PyTorch or ONNX at runtime. One 1.6 MB binary, one `.lct2` model file (plus a `.tlm`
+WAV in, text out, with no Python, PyTorch or ONNX at runtime. One 1.6 MB binary, one `.fry` model file (plus a `.tlm`
 language model for miskal-en-lm) and the SentencePiece `.model`.
 
 The name comes from the *miskal*, an old unit for weighing gold and pearls: small, but worth something.
@@ -21,12 +21,14 @@ miskal-en (and miskal-en-lm) is on Hugging Face: [freyavoice/miskal-en](https://
 
 | Model | Size | Language model | Command |
 |---|---|---|---|
-| miskal-en | 5.9 MB | none | `lct transcribe miskal-en.lct2 spm-en-1024-v1.model a.wav` |
+| miskal-en | 5.9 MB | none | `lct transcribe miskal-en.fry spm-en-1024-v1.model a.wav` |
 | miskal-en-lm | 5.9 MB + 1.9 MB | external (`.tlm`) | `... --preset en --lm miskal-en-lm.tlm` |
 | miskal-tr | 5.9 MB | none | `lct transcribe miskal-tr.lct2 spm-tren-2048-v1.model a.wav --preset tr` |
 | miskal-tr-lm | 7.7 MB | inside the model | `lct transcribe miskal-tr-lm.lct2 spm-tren-2048-v1.model a.wav --preset tr` |
 
-The engine reads both the `LCT2` container and `LCT3`, its smaller lossless repack (same weights).
+Freya acoustic models use `.fry`. The engine reads the container version (`LCT2` or `LCT3`) from the header.
+Existing `.lct2` files work unchanged. The English [v1 weights](https://huggingface.co/freyavoice/miskal-en/resolve/v1/miskal-en.lct2)
+are byte-for-byte identical to `miskal-en.fry`.
 
 ## Build
 
@@ -44,11 +46,11 @@ AVX-512 VNNI, AVX-VNNI, AVX2 or scalar on x86-64; SMMLA (i8mm), SDOT (dot produc
 ## Use
 
 ```bash
-lct transcribe MODEL.lct2 SPM.model a.wav b.wav            # prints one line per file
-lct manifest   MODEL.lct2 SPM.model in.jsonl out.jsonl     # rows need audio_path; writes {id, hyp, ids}; speed + RSS on stderr
+lct transcribe MODEL.fry SPM.model a.wav b.wav            # prints one line per file
+lct manifest   MODEL.fry SPM.model in.jsonl out.jsonl     # rows need audio_path; writes {id, hyp, ids}; speed + RSS on stderr
                [--jobs N]                                  #   N utterances at once, one model in RAM (throughput)
-lct bench      MODEL.lct2 a.wav --repeat 3                 # best wall time, RTFx, RSS
-lct info       MODEL.lct2 [--lm FILE.tlm]                  # params, weight RAM, RSS after load, language models
+lct bench      MODEL.fry a.wav --repeat 3                 # best wall time, RTFx, RSS
+lct info       MODEL.fry [--lm FILE.tlm]                  # params, weight RAM, RSS after load, language models
 ```
 
 Options: `--loops N` (default: the model's own setting), `--decoder rnnt|beam|ctc`, `--beam K`,
@@ -93,7 +95,7 @@ for miskal-tr-lm (`--threads N` runs the three passes in parallel, so more than 
 `cargo build --release` also builds `target/release/liblct_engine.so` and `.a`; the header is `include/lct.h`.
 
 ```c
-LctHandle *h = lct_load("miskal-en.lct2", "spm-en-1024-v1.model", /*kernel int8*/ 0, /*tight*/ 0, /*beam*/ 0);
+LctHandle *h = lct_load("miskal-en.fry", "spm-en-1024-v1.model", /*kernel int8*/ 0, /*tight*/ 0, /*beam*/ 0);
 char *text = lct_transcribe_file(h, "a.wav");          /* or lct_transcribe_pcm(h, samples, n, sample_rate) */
 puts(text); lct_free_string(text); lct_free(h);
 ```
@@ -107,7 +109,7 @@ reported decoding); keys: `lm`, `preset`, `beam`, `blank_bias`, `ctc_weight`, `l
 
 ## Design
 
-- `.lct2` loader: zstd header, rANS-coded weight codes (constriction 0.5.0), fp16 scales and small tensors (LCT3: all scales
+- `.fry` loader: zstd header, rANS-coded weight codes (constriction 0.5.0), fp16 scales and small tensors (LCT3: all scales
   in one byte-plane zstd stream, small tensors likewise, the built-in LM as TLM2).
   Tensors are decoded and packed one at a time; the heap is trimmed after load.
 - Front end: pre-emphasis, centred STFT (Hann, f64 real FFT), slaney mel, log. `MelStream` gives the same frames from any
@@ -120,7 +122,7 @@ reported decoding); keys: `lm`, `preset`, `beam`, `blank_bias`, `ctc_weight`, `l
   `vpmaddubsw` (AVX2). Weight codes are stored unsigned and the offset is removed exactly with per-group activation sums.
   On 64-bit ARM a row block is unpacked to signed int8 once per call and read with `smmla`, `sdot` or `smull`.
 - Attention: f32, tiled, softmax and head gate fused, no T x T matrix.
-- Language model (`.tlm`, or inside a factorized-transducer `.lct2`): ternary Transformer (GQA, RoPE, SubLN, relu² FFN,
+- Language model (`.tlm`, or inside a factorized-transducer `.fry`): ternary Transformer (GQA, RoPE, SubLN, relu² FFN,
   tied int4 embedding) on the same packed kernels. LM decoding keeps one prefix trie for all passes and both LMs, advances
   the passes' beams frame by frame together, keeps LM states only for live prefixes, and computes rescoring lattice cells
   only where the lattice still carries mass (score change vs the full lattice about 5e-12).

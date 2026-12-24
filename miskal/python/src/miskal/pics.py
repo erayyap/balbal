@@ -119,7 +119,7 @@ def decode(sources, out):
     return Path(out)
 
 
-def load_from_images(sources, cache_dir=None, name="miskal.model"):
+def load_from_images(sources, cache_dir=None, name="miskal.fry"):
     """Download/read the pictures, rebuild and verify the model, return its path.
 
     Cached under ~/.cache/miskal (or cache_dir); a verified cached file is reused.
